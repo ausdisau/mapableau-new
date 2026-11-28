@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { FlatList, Linking, Text, View } from "react-native";
+import { CensusCard } from "./CensusCard";
 import { useCatalog } from "./catalog";
 import type { EvidenceStatus, Place } from "./domain";
 import { usePlacesStore } from "./store";
@@ -79,6 +80,7 @@ export function ExploreScreen() {
       </Text>
     </View>
     <Notice>These are example Sydney locations and optional published MapAble records. No venue is claimed as a CripSquare partner.</Notice>
+    <CensusCard/>
     <Field label="Find a place, suburb or category" value={query} onChangeText={setQuery}
       placeholder="Try library, museum or The Rocks" returnKeyType="search"
       help="Search locally. Your text is not forwarded to an advertising or tracking service."/>
