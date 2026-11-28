@@ -86,7 +86,7 @@ export function CensusCard() {
       />
       {expanded && (
         <>
-          <Text style={S.body}>
+          <Text selectable style={S.body}>
             2021 Census · All persons, all ages. Compare people who reported
             needing help with core activities.
           </Text>
@@ -114,13 +114,13 @@ export function CensusCard() {
               disabled={busy}
             />
           ) : (
-            <Text style={S.small}>
+            <Text selectable style={S.small}>
               In offline demo mode, you can open this comparison on the MapAble
               website.
             </Text>
           )}
           {!!error && (
-            <Notice kind="error" live>
+            <Notice kind="error" live selectable>
               {error}
             </Notice>
           )}
@@ -128,8 +128,10 @@ export function CensusCard() {
             <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
               {result.areas.map((a) => (
                 <View key={a.code}>
-                  <Text style={S.label}>{a.name}</Text>
-                  <Text style={S.body}>
+                  <Text selectable style={S.label}>
+                    {a.name}
+                  </Text>
+                  <Text selectable style={S.body}>
                     People reporting a need:{" "}
                     {a.people?.toLocaleString("en-AU") ?? "Unavailable"}.
                     Residents:{" "}
@@ -140,11 +142,13 @@ export function CensusCard() {
                     .
                   </Text>
                   {a.flags.length > 0 && (
-                    <Text style={S.small}>ABS flags: {a.flags.join(", ")}</Text>
+                    <Text selectable style={S.small}>
+                      ABS flags: {a.flags.join(", ")}
+                    </Text>
                   )}
                 </View>
               ))}
-              <Text style={S.small}>
+              <Text selectable style={S.small}>
                 {result.saved ? "Saved ABS extract" : "Live ABS response"} ·
                 Retrieved{" "}
                 {new Date(result.retrieved).toLocaleDateString("en-AU", {

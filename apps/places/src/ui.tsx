@@ -70,13 +70,13 @@ export function Heading({ children, level = 1 }: { children: React.ReactNode; le
 }
 
 export function Notice({
-  children, kind = "info", live = false,
+  children, kind = "info", live = false, selectable,
 }: {
-  children: React.ReactNode; kind?: "info" | "warn" | "error" | "success"; live?: boolean;
+  children: React.ReactNode; kind?: "info" | "warn" | "error" | "success"; live?: boolean; selectable?: boolean;
 }) {
   return <View style={[S.notice, kind === "warn" && S.warn, kind === "error" && S.error, kind === "success" && S.success]}
     accessibilityLiveRegion={live ? "polite" : "none"}>
-    <Text style={S.body}>{children}</Text>
+    <Text selectable={selectable} style={S.body}>{children}</Text>
   </View>;
 }
 

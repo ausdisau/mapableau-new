@@ -84,6 +84,10 @@ export default async function CataloguePage({
     codes: Codes | undefined,
     observations: ObservationTable | undefined;
   let problem = "";
+  // Share one live-read budget across every lookup for this page.
+  const deadline = AbortSignal.timeout(40000);
+  const read = (operation: string, args: Record<string, unknown>) =>
+    runTool(operation, args, fetch, deadline);
   try {
     if (Object.values(raw).some(Array.isArray))
       throw new ConnectorError(
@@ -92,7 +96,7 @@ export default async function CataloguePage({
       );
     const offset = pageOffset(get("offset"));
     if (!dataset)
-      inventory = await runTool("search_datasets", {
+      inventory = await read("search_datasets", {
         query: q,
         limit: 12,
         offset,
@@ -103,9 +107,9 @@ export default async function CataloguePage({
         agency,
         ...(version ? { version } : {}),
       };
-      schema = await runTool("describe_dataset", selection);
+      schema = await read("describe_dataset", selection);
       if (dimension)
-        codes = await runTool("get_dimension_values", {
+        codes = await read("get_dimension_values", {
           ...selection,
           dimension_id: dimension,
           query: term,
@@ -113,7 +117,7 @@ export default async function CataloguePage({
           offset,
         });
       else if (key)
-        observations = await runTool("get_observations", {
+        observations = await read("get_observations", {
           ...selection,
           data_key: key,
           ...(start ? { start_period: start } : {}),

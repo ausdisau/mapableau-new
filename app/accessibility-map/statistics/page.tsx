@@ -83,6 +83,7 @@ export default async function CensusPage({
         </p>
       </header>
       <form
+        key={JSON.stringify([first, second, metric, mode])}
         action={path}
         method="get"
         className="my-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-6"

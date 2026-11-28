@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { GET as getOperation } from "@/app/api/abs/[operation]/route";
 import { GET as getDirectory, POST as callMcp } from "@/app/api/abs/route";
+import { runTool } from "@/lib/abs/abs-mcp.mjs";
 import {
   censusAreas,
   censusComparison,
@@ -55,6 +56,150 @@ describe("public MapAble ABS integration", () => {
     await expect(
       censusComparison(defaultAreas, "live_only", refused),
     ).rejects.toMatchObject({ code: "abs_http_403" });
+  });
+  it("recovers an interrupted body for covered reads while preserving live-only and size limits", async () => {
+    const interrupted = async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("Response interrupted"));
+          },
+        }),
+        { headers: { "content-type": "text/csv" } },
+      );
+    const saved = await censusComparison(
+      defaultAreas,
+      "prefer_live",
+      interrupted,
+    );
+    expect(saved.source).toMatchObject({
+      retrieval_mode: "saved_abs_response",
+      live_attempt: "body_unavailable",
+    });
+    expect(saved.areas[0].people).toBe(21032);
+    await expect(
+      censusComparison(defaultAreas, "live_only", interrupted),
+    ).rejects.toMatchObject({ code: "abs_unavailable" });
+    const oversized = async () =>
+      new Response("", {
+        headers: {
+          "content-type": "text/csv",
+          "content-length": String(9 * 1024 * 1024),
+        },
+      });
+    await expect(
+      censusComparison(defaultAreas, "prefer_live", oversized),
+    ).rejects.toMatchObject({ code: "response_too_large" });
+  });
+
+  it("honours one deadline throughout a multi-read lookup and still delivers the saved evidence", async () => {
+    const deadline = new AbortController();
+    const signals: boolean[] = [];
+    const expired: typeof fetch = async (_input, init) => {
+      deadline.abort();
+      signals.push(init?.signal?.aborted === true);
+      init?.signal?.throwIfAborted();
+      throw new Error("Expected a shared deadline");
+    };
+    const args = {
+      ...flow,
+      source_mode: "prefer_live",
+      dimension_id: "REGION_TYPE",
+    };
+    const values = await runTool(
+      "get_dimension_values",
+      args,
+      expired,
+      deadline.signal,
+    );
+    expect(signals.length).toBeGreaterThan(1);
+    expect(signals.every(Boolean)).toBe(true);
+    expect(values.items[0].id).toBe("LGA2021");
+    expect(
+      values.sources.every(
+        (source: { live_attempt: string }) => source.live_attempt === "timeout",
+      ),
+    ).toBe(true);
+    await expect(
+      runTool(
+        "get_dimension_values",
+        { ...args, source_mode: "live_only" },
+        expired,
+        deadline.signal,
+      ),
+    ).rejects.toMatchObject({ code: "abs_timeout" });
+  });
+
+  it("reads SDMX data types and keeps component-level exclusions out of allowed-code evidence", async () => {
+    const artefact = { id: "TEST", agencyID: "ABS", version: "1.0.0" };
+    const dimensions = [
+      {
+        id: "AREA",
+        position: 1,
+        localRepresentation: {
+          enumeration: "Codelist=ABS:AREAS(1.0.0)",
+          format: { dataType: "Integer" },
+        },
+      },
+    ];
+    const upstream: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.includes("/codelist/")) {
+        return Response.json({
+          data: {
+            codelists: [
+              { ...artefact, id: "AREAS", codes: [{ id: "A" }, { id: "B" }] },
+            ],
+          },
+        });
+      }
+      if (url.searchParams.get("references") === "actualconstraint") {
+        return Response.json({
+          data: {
+            dataConstraints: [
+              {
+                role: "actual",
+                cubeRegions: [
+                  {
+                    include: true,
+                    keyValues: [
+                      { id: "AREA", include: false, values: [{ value: "A" }] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      return Response.json({
+        data: {
+          dataflows: [
+            { ...artefact, structure: "DataStructure=ABS:TEST(1.0.0)" },
+          ],
+          dataStructures: [
+            {
+              ...artefact,
+              dataStructureComponents: { dimensionList: { dimensions } },
+            },
+          ],
+        },
+      });
+    };
+    const args = {
+      dataset_id: "TEST",
+      version: "1.0.0",
+      source_mode: "live_only",
+    };
+    const schema = await runTool("describe_dataset", args, upstream);
+    expect(schema.key_dimensions[0].value_type).toBe("Integer");
+    const result = await runTool(
+      "get_dimension_values",
+      { ...args, dimension_id: "AREA" },
+      upstream,
+    );
+    expect(result.evidence_scope).toBe("codelist_only");
+    expect(result.items.map((x: { id: string }) => x.id)).toEqual(["A", "B"]);
   });
   it("delivers all six operations at same-origin public routes", async () => {
     expect((await (await getDirectory()).json()).tools).toHaveLength(6);
