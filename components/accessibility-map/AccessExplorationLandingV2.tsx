@@ -252,6 +252,13 @@ export function AccessExplorationLandingV2({
             Search places, apply your access requirements, and compare supporting evidence —
             with or without the map.
           </p>
+          <Link
+            href="/accessibility-map/statistics"
+            prefetch={false}
+            className={`mt-3 inline-flex min-h-11 items-center font-semibold text-[#005B7F] underline ${mapableInteractiveFocusRing}`}
+          >
+            Compare Western Sydney Census statistics
+          </Link>
           {dataSourceNote ? (
             <p className="mt-2 text-sm text-slate-600" role="note">
               {dataSourceNote}
