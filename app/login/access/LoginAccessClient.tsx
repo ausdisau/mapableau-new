@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 
 import { AuthAlert } from "@/components/auth/AuthAlert";
@@ -26,6 +25,7 @@ export default function LoginAccessClient() {
   const [error, setError] = useState<string | null>(
     intent ? null : "Missing or invalid access intent.",
   );
+  const [recoveryPath, setRecoveryPath] = useState("/dashboard");
   const [isWorking, setIsWorking] = useState(Boolean(intent));
 
   useEffect(() => {
@@ -56,12 +56,13 @@ export default function LoginAccessClient() {
           return;
         }
 
+        // Do not sign out on a bare GET — that would let any link force logout.
         setError(
           data.error ||
             "Your account cannot open that dashboard. Choose a different role on the login page.",
         );
+        setRecoveryPath(data.redirectTo || "/dashboard");
         setIsWorking(false);
-        await signOut({ redirect: false });
       } catch {
         if (!cancelled) {
           setError("Could not verify access. Please try signing in again.");
@@ -96,11 +97,17 @@ export default function LoginAccessClient() {
         <p className="text-sm text-muted-foreground">Please wait…</p>
       ) : null}
       {error ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <AuthAlert variant="error">{error}</AuthAlert>
           <Link
-            href="/login"
+            href={recoveryPath}
             className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-8 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Continue to your dashboard
+          </Link>
+          <Link
+            href="/login"
+            className="inline-flex h-11 w-full items-center justify-center rounded-md border border-input px-8 text-sm font-medium transition-colors hover:bg-accent"
           >
             Choose a different role
           </Link>

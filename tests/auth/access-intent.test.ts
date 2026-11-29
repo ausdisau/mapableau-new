@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accessIntentCompletionPath,
+  isProtectedShellPath,
   loginAccessIntentLabel,
   parseLoginAccessIntent,
   resolveAccessIntentRedirect,
@@ -103,7 +104,7 @@ describe("resolveAccessIntentRedirect", () => {
       primaryRole: "transport_operator",
     });
     expect(result.allowed).toBe(false);
-    expect(result.redirectTo).toBe("/provider");
+    expect(result.redirectTo).toBe("/dashboard");
     expect(result.error).toMatch(/not registered as a provider/i);
   });
 
@@ -129,6 +130,24 @@ describe("resolveAccessIntentRedirect", () => {
     expect(result.error).toMatch(/not registered as a provider/i);
   });
 
+  it("does not treat public /provider-finder as the provider console", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "participant",
+        requestedCallback: "/provider-finder",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/provider-finder" });
+
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "provider",
+        primaryRole: "provider_admin",
+        requestedCallback: "/providers",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/provider" });
+  });
+
   it("rejects off-site callback URLs", () => {
     expect(
       resolveAccessIntentRedirect({
@@ -137,6 +156,17 @@ describe("resolveAccessIntentRedirect", () => {
         requestedCallback: "//evil.example/phish",
       }),
     ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+  });
+});
+
+describe("isProtectedShellPath", () => {
+  it("matches shell roots and nested paths only", () => {
+    expect(isProtectedShellPath("/provider", "/provider")).toBe(true);
+    expect(isProtectedShellPath("/provider/calendar", "/provider")).toBe(true);
+    expect(isProtectedShellPath("/provider-finder", "/provider")).toBe(false);
+    expect(isProtectedShellPath("/providers", "/provider")).toBe(false);
+    expect(isProtectedShellPath("/admin", "/admin")).toBe(true);
+    expect(isProtectedShellPath("/administration", "/admin")).toBe(false);
   });
 });
 

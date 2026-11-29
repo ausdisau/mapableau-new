@@ -2,7 +2,6 @@ import type { MapAbleUserRole } from "@prisma/client";
 
 import { safeAuthCallbackPath } from "@/lib/auth/auth-flow";
 import { hasPermission, type Permission } from "@/lib/auth/permissions";
-import { defaultDashboardPath } from "@/lib/auth/roles";
 import type { UserRole } from "@/types/mapable";
 
 /**
@@ -63,6 +62,14 @@ export function rolesHaveProviderConsoleAccess(
   return roles.some((role) => roleHasProviderConsoleAccess(role));
 }
 
+/** Exact shell root or nested path — not `/provider-finder` or `/providers`. */
+export function isProtectedShellPath(
+  path: string,
+  shell: "/provider" | "/admin",
+): boolean {
+  return path === shell || path.startsWith(`${shell}/`);
+}
+
 export type AccessIntentResolution = {
   allowed: boolean;
   redirectTo: string;
@@ -93,7 +100,8 @@ export function resolveAccessIntentRedirect(input: {
       );
       // Keep participant intent out of provider/admin shells even if URL asked.
       const redirectTo =
-        requested.startsWith("/provider") || requested.startsWith("/admin")
+        isProtectedShellPath(requested, "/provider") ||
+        isProtectedShellPath(requested, "/admin")
           ? fallback
           : requested;
       return { allowed: true, redirectTo };
@@ -102,7 +110,8 @@ export function resolveAccessIntentRedirect(input: {
       if (!rolesHaveProviderConsoleAccess(roles)) {
         return {
           allowed: false,
-          redirectTo: defaultDashboardPath(input.primaryRole),
+          // Recovery target for a denied intent — never the provider shell.
+          redirectTo: "/dashboard",
           error: PROVIDER_DENY_MESSAGE,
         };
       }
@@ -111,7 +120,7 @@ export function resolveAccessIntentRedirect(input: {
         input.requestedCallback,
         fallback,
       );
-      const redirectTo = requested.startsWith("/provider")
+      const redirectTo = isProtectedShellPath(requested, "/provider")
         ? requested
         : fallback;
       return { allowed: true, redirectTo };

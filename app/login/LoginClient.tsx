@@ -3,7 +3,7 @@
 import { startAuthentication } from "@simplewebauthn/browser";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { signIn, signOut } from "next-auth/react";
+import { signIn } from "next-auth/react";
 import { useMemo, useState } from "react";
 
 import { AuthAlert } from "@/components/auth/AuthAlert";
@@ -93,6 +93,9 @@ export default function LoginClient({
 
     if (!response.ok) {
       setError(data.error || "Could not verify access for this role.");
+      setTwoFactorToken("");
+      setTwoFactorCode("");
+      setTwoFactorPhoneHint("");
       setIsLoading(false);
       return;
     }
@@ -103,12 +106,16 @@ export default function LoginClient({
       return;
     }
 
+    // Keep the session; clear 2FA UI so the role selector is usable again.
     setError(
       data.error ||
         "Your account cannot open that dashboard. Choose a different role.",
     );
+    setTwoFactorToken("");
+    setTwoFactorCode("");
+    setTwoFactorPhoneHint("");
+    setAccessIntent("participant");
     setIsLoading(false);
-    await signOut({ redirect: false });
   }
 
   async function handlePasskeyLogin(e: React.FormEvent<HTMLFormElement>) {
