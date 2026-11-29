@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { isEdgeNativePath } from "../../workers/mapable/src/edge-routes";
 import {
   MAPABLE_CLIENT_IP_HEADER,
   MAPABLE_EDGE_AUTH_HEADER,
@@ -10,8 +11,8 @@ import {
   MAPABLE_EDGE_HEADER,
   MAPABLE_EDGE_VALUE,
   readClientIp,
+  stripHopByHopHeaders,
 } from "../../workers/mapable/src/headers";
-import { isEdgeNativePath } from "../../workers/mapable/src/edge-routes";
 import {
   buildOriginRequest,
   buildOriginTargetUrl,
@@ -153,6 +154,20 @@ describe("workers/mapable proxy helpers", () => {
     expect(
       readClientIp(new Headers({ "cf-connecting-ip": "203.0.113.7" })),
     ).toBe("203.0.113.7");
+  });
+
+  it("strips Connection-listed hop headers before forwarding", () => {
+    const stripped = stripHopByHopHeaders(
+      new Headers({
+        connection: "x-hop, keep-alive",
+        "x-hop": "local",
+        cookie: "session=abc",
+      }),
+    );
+    expect(stripped.get("connection")).toBeNull();
+    expect(stripped.get("x-hop")).toBeNull();
+    expect(stripped.get("keep-alive")).toBeNull();
+    expect(stripped.get("cookie")).toBe("session=abc");
   });
 
   it("keeps Worker name mapable and keep_vars in wrangler configs", () => {

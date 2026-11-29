@@ -31,6 +31,14 @@ const STRIP_CLIENT_INTEROP = [
 
 export function stripHopByHopHeaders(headers: Headers): Headers {
   const next = new Headers(headers);
+  // RFC 9110: remove headers named by Connection before dropping Connection itself.
+  const connection = next.get("connection");
+  if (connection) {
+    for (const token of connection.split(",")) {
+      const name = token.trim().toLowerCase();
+      if (name) next.delete(name);
+    }
+  }
   for (const name of HOP_BY_HOP) {
     next.delete(name);
   }

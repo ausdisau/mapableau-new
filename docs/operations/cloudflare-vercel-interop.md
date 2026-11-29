@@ -50,23 +50,31 @@ onto the configured origin; protocol-relative paths (`//…`) return `400`.
 
 Worker ID: `2c18bddb849d4ac392baba90a8fadcda` (script name `mapable`).
 
-**Preferred (dashboard):**
+**Preferred Builds settings (dashboard → Worker `mapable` → Builds):**
 
 1. Builds **root directory:** `workers/mapable`
 2. **Build command:** `npm ci` (or `npm install`)
 3. **Deploy command:** `npx wrangler deploy` (or `npx wrangler versions upload` if using versions)
-4. **Variables / secrets** (dashboard; `keep_vars = true` preserves them on deploy):
-   - `ORIGIN_URL` = a **Vercel-only** HTTPS hostname that is **not** routed to this
-     Worker (loop guard returns 508 if hosts match). Prefer:
-     - `https://mapableau-new-mapableau.vercel.app`
-     - or a production `.vercel.app` alias
-     - **Do not** set `ORIGIN_URL` to apex/`edge` hostname once that host is on the Worker
-   - `MAPABLE_EDGE_PROXY_SECRET` = shared secret (same value on Vercel) so origin
-     rate limits can trust Worker-stamped client IPs
 
 **Compatibility shim:** root `wrangler.toml` points at `workers/mapable/src/index.ts` so a Builds root of `/` can still deploy the same Worker. Prefer the `workers/mapable` root so Cloudflare stops running the Next `pnpm run build`.
 
 Until Builds is retargeted, GitHub may still show **Workers Builds: mapable** as skipped/failed noise. Options: fix Builds as above, or disconnect GitHub Builds / drop the required check.
+
+## Owner: Worker runtime Variables & Secrets
+
+Set these under **Workers → mapable → Settings → Variables and Secrets** (runtime
+bindings the Worker reads via `env.*`). Do **not** put them only in Builds env —
+Builds vars are for the CI job, not the deployed Worker. `keep_vars = true` keeps
+dashboard runtime vars across `wrangler deploy`.
+
+- `ORIGIN_URL` = a **Vercel-only** HTTPS hostname that is **not** routed to this
+  Worker (loop guard returns 508 if hosts match). Prefer:
+  - `https://mapableau-new-mapableau.vercel.app`
+  - or a production `.vercel.app` alias
+  - **Never** use `https://mapable.com.au` (or any host later routed to this Worker)
+    as `ORIGIN_URL`
+- `MAPABLE_EDGE_PROXY_SECRET` = shared secret (same value on Vercel) so origin
+  rate limits can trust Worker-stamped client IPs
 
 ## Owner: Vercel
 
