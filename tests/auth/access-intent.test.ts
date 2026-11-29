@@ -30,12 +30,12 @@ describe("loginAccessIntentLabel", () => {
 });
 
 describe("provider console capability", () => {
-  it("grants provider_admin and transport_operator", () => {
+  it("grants provider_admin via care:read:org", () => {
     expect(roleHasProviderConsoleAccess("provider_admin")).toBe(true);
-    expect(roleHasProviderConsoleAccess("transport_operator")).toBe(true);
   });
 
-  it("denies participant and support worker", () => {
+  it("denies transport-only and participant roles", () => {
+    expect(roleHasProviderConsoleAccess("transport_operator")).toBe(false);
     expect(roleHasProviderConsoleAccess("participant")).toBe(false);
     expect(roleHasProviderConsoleAccess("support_worker")).toBe(false);
   });
@@ -97,13 +97,14 @@ describe("resolveAccessIntentRedirect", () => {
     ).toEqual({ allowed: true, redirectTo: "/provider" });
   });
 
-  it("allows provider intent for transport_operator", () => {
-    expect(
-      resolveAccessIntentRedirect({
-        intent: "provider",
-        primaryRole: "transport_operator",
-      }),
-    ).toEqual({ allowed: true, redirectTo: "/provider" });
+  it("denies provider intent for transport-only operators", () => {
+    const result = resolveAccessIntentRedirect({
+      intent: "provider",
+      primaryRole: "transport_operator",
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.redirectTo).toBe("/provider");
+    expect(result.error).toMatch(/not registered as a provider/i);
   });
 
   it("allows provider intent when provider role is secondary", () => {

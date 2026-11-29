@@ -1,7 +1,6 @@
 import { PortalNav } from "@/components/core/PortalNav";
 import { AuthenticatedRoleAppShell } from "@/components/layout/AuthenticatedRoleAppShell";
-import { PROVIDER_CONSOLE_PERMISSIONS } from "@/lib/auth/access-intent";
-import { requireAnyPermission, requireAuth } from "@/lib/auth/guards";
+import { requirePermission } from "@/lib/auth/guards";
 import { PROVIDER_NAV_LINKS } from "@/lib/platform/core-ui/provider-nav";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +10,9 @@ export default async function ProviderConsoleLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireAuth();
-  await requireAnyPermission(...PROVIDER_CONSOLE_PERMISSIONS);
+  // Shared shell stays on care:read:org (checked across assigned roles) so
+  // transport-only accounts cannot reach care pages that only used requireAuth.
+  const user = await requirePermission("care:read:org");
 
   return (
     <AuthenticatedRoleAppShell

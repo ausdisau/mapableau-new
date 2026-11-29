@@ -16,9 +16,13 @@ export const LOGIN_ACCESS_INTENTS: LoginAccessIntent[] = [
   "provider",
 ];
 
+/**
+ * Provider login intent matches the shared console gate (`care:read:org`).
+ * Transport-only operators are not admitted here — care pages under
+ * `/provider` historically relied on that single permission.
+ */
 export const PROVIDER_CONSOLE_PERMISSIONS: readonly Permission[] = [
   "care:read:org",
-  "transport:read:org",
 ] as const;
 
 const PROVIDER_DENY_MESSAGE =
