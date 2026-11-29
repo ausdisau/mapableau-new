@@ -83,6 +83,11 @@ async function expectNoSeriousAxeViolations(page: Page) {
  * The checked-in facility API is exercised without mocking its data.
  */
 test.describe("Community infrastructure", () => {
+  // The site's service worker handles tile requests outside page.route().
+  // Keep network-failure injection observable in this browser-test context.
+  // Service-worker caching itself is outside these route/accessibility checks.
+  test.use({ serviceWorkers: "block" });
+
   test("list, filters, council evidence and export reflow at 320px", async ({
     page,
   }) => {
@@ -220,9 +225,14 @@ test.describe("Community infrastructure", () => {
   }) => {
     await page.setViewportSize({ width: 320, height: 720 });
     // The list and marker interaction must not depend on a third-party basemap.
+    let failedTiles = 0;
     await page.route(
       /^https:\/\/(?:[^/]+\.)?tile\.openstreetmap\.org\//,
-      (route) => route.abort("internetdisconnected"),
+      (route) => {
+        if (route.request().resourceType() !== "image") return route.continue();
+        failedTiles += 1;
+        return route.abort("internetdisconnected");
+      },
     );
     const data = await openCommunity(page);
     expect(data.features.length).toBeGreaterThan(40);
@@ -232,6 +242,12 @@ test.describe("Community infrastructure", () => {
     });
     const markers = map.locator(".leaflet-marker-icon[role='button']");
     await expect(markers).toHaveCount(data.features.length);
+    await expect
+      .poll(() => failedTiles, {
+        message:
+          "At least one real basemap image request must be forced to fail",
+      })
+      .toBeGreaterThan(0);
     await expect(map).toContainText(
       "Map tiles are unavailable. All source records remain available in the list below.",
     );
@@ -283,7 +299,10 @@ test.describe("Community infrastructure", () => {
     });
     const response = await page.goto(ROUTE, { waitUntil: "domcontentloaded" });
     expect(response?.status()).toBe(200);
-    await expect(page.getByRole("alert")).toContainText(
+    const sourceRegion = page.getByRole("region", {
+      name: "Parramatta source records",
+    });
+    await expect(sourceRegion.getByRole("alert")).toContainText(
       "This does not mean there are no facilities in this area",
     );
     await expect(
@@ -299,7 +318,7 @@ test.describe("Community infrastructure", () => {
     await page.getByRole("button", { name: "Try again", exact: true }).focus();
     await page.keyboard.press("Enter");
     const data = await readCollection(await recovered);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(sourceRegion.getByRole("alert")).toHaveCount(0);
     await expect(
       page.getByText(
         `${data.features.length} mapped records match your filters.`,
