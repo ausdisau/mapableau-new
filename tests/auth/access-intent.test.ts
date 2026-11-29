@@ -168,6 +168,46 @@ describe("isProtectedShellPath", () => {
     expect(isProtectedShellPath("/admin", "/admin")).toBe(true);
     expect(isProtectedShellPath("/administration", "/admin")).toBe(false);
   });
+
+  it("treats query and hash as part of the same shell root", () => {
+    expect(isProtectedShellPath("/provider?tab=overview", "/provider")).toBe(
+      true,
+    );
+    expect(isProtectedShellPath("/admin?view=bookings", "/admin")).toBe(true);
+    expect(
+      isProtectedShellPath("/provider-finder?q=near-me", "/provider"),
+    ).toBe(false);
+  });
+});
+
+describe("resolveAccessIntentRedirect with query callbacks", () => {
+  it("blocks participant intent from /admin and /provider with query strings", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "participant",
+        requestedCallback: "/admin?view=bookings",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "participant",
+        requestedCallback: "/provider?tab=overview",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+  });
+
+  it("keeps provider root callbacks that include query parameters", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "provider",
+        primaryRole: "provider_admin",
+        requestedCallback: "/provider?tab=overview",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/provider?tab=overview" });
+  });
 });
 
 describe("accessIntentCompletionPath", () => {

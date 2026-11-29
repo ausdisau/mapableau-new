@@ -62,12 +62,20 @@ export function rolesHaveProviderConsoleAccess(
   return roles.some((role) => roleHasProviderConsoleAccess(role));
 }
 
+/** Pathname only — ignore `?query` / `#hash` on callbacks. */
+export function callbackPathname(path: string): string {
+  const trimmed = path.trim();
+  const withoutHash = trimmed.split("#", 1)[0] ?? trimmed;
+  return withoutHash.split("?", 1)[0] ?? withoutHash;
+}
+
 /** Exact shell root or nested path — not `/provider-finder` or `/providers`. */
 export function isProtectedShellPath(
   path: string,
   shell: "/provider" | "/admin",
 ): boolean {
-  return path === shell || path.startsWith(`${shell}/`);
+  const pathname = callbackPathname(path);
+  return pathname === shell || pathname.startsWith(`${shell}/`);
 }
 
 export type AccessIntentResolution = {
