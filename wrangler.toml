@@ -5,6 +5,7 @@
 name = "mapable"
 main = "workers/mapable/src/index.ts"
 compatibility_date = "2025-11-01"
+keep_vars = true
 
 [observability]
 enabled = true

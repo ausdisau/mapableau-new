@@ -1,14 +1,18 @@
 import {
   MAPABLE_CLIENT_IP_HEADER,
+  MAPABLE_EDGE_AUTH_HEADER,
   MAPABLE_EDGE_COLO_HEADER,
   MAPABLE_EDGE_HEADER,
   MAPABLE_EDGE_VALUE,
   readClientIp,
+  stripClientInteropHeaders,
   stripHopByHopHeaders,
 } from "./headers";
 
 export type ProxyEnv = {
   ORIGIN_URL?: string;
+  /** Optional shared secret; when set, stamped on proxied requests for origin trust. */
+  MAPABLE_EDGE_PROXY_SECRET?: string;
 };
 
 export type ProxyCfProperties = {
@@ -40,22 +44,53 @@ export function wouldProxyToSelf(
 }
 
 /**
+ * Build an origin URL that cannot leave ORIGIN_URL's host.
+ * Rejects protocol-relative paths (`//evil` / `/\\evil`) that would rewrite the host
+ * when passed to `new URL(path, base)`.
+ */
+export function buildOriginTargetUrl(
+  requestUrl: string,
+  originBase: string,
+): URL | null {
+  const incoming = new URL(requestUrl);
+  const path = incoming.pathname;
+  // Protocol-relative / host-rewriting paths (incl. `/\\host` after URL normalize).
+  if (!path.startsWith("/") || path.startsWith("//")) {
+    return null;
+  }
+
+  const origin = new URL(
+    originBase.endsWith("/") ? originBase : `${originBase}/`,
+  );
+  const target = new URL(origin.toString());
+  target.pathname = path;
+  target.search = incoming.search;
+
+  if (target.protocol !== origin.protocol || target.host !== origin.host) {
+    return null;
+  }
+  return target;
+}
+
+/**
  * Build the upstream Request for the Vercel (or other) origin.
  * Pure aside from Request construction — unit-tested without a Worker runtime.
+ * Returns null when the path would escape the configured origin host.
  */
 export function buildOriginRequest(
   request: Request,
   originBase: string,
   cf?: ProxyCfProperties,
-): Request {
+  edgeProxySecret?: string,
+): Request | null {
+  const target = buildOriginTargetUrl(request.url, originBase);
+  if (!target) return null;
+
   const incoming = new URL(request.url);
-  const target = new URL(
-    `${incoming.pathname}${incoming.search}`,
-    originBase.endsWith("/") ? originBase : `${originBase}/`,
-  );
   const origin = new URL(originBase);
 
-  const headers = stripHopByHopHeaders(request.headers);
+  let headers = stripHopByHopHeaders(request.headers);
+  headers = stripClientInteropHeaders(headers);
   headers.set("host", origin.host);
   headers.set("x-forwarded-host", incoming.host);
   headers.set(
@@ -72,6 +107,10 @@ export function buildOriginRequest(
   headers.set(MAPABLE_EDGE_HEADER, MAPABLE_EDGE_VALUE);
   if (cf?.colo) {
     headers.set(MAPABLE_EDGE_COLO_HEADER, cf.colo);
+  }
+  const secret = edgeProxySecret?.trim();
+  if (secret) {
+    headers.set(MAPABLE_EDGE_AUTH_HEADER, secret);
   }
 
   const method = request.method.toUpperCase();
@@ -133,7 +172,22 @@ export async function proxyToOrigin(
     );
   }
 
-  const upstream = buildOriginRequest(request, originBase, cf);
+  const upstream = buildOriginRequest(
+    request,
+    originBase,
+    cf,
+    env.MAPABLE_EDGE_PROXY_SECRET,
+  );
+  if (!upstream) {
+    return Response.json(
+      {
+        status: "bad_request",
+        error: "path_not_allowed",
+      },
+      { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   const response = await fetch(upstream);
   return annotateOriginResponse(response, cf);
 }

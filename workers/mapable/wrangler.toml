@@ -3,11 +3,13 @@ name = "mapable"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
 
-# Non-secret defaults only. Set ORIGIN_URL in the Cloudflare dashboard
-# (Workers → mapable → Settings → Variables / Secrets), e.g.
-#   https://mapableau-new-mapableau.vercel.app
-# or the production apex once Production env on Vercel is healthy:
-#   https://mapable.com.au
+# Preserve dashboard Variables/Secrets (ORIGIN_URL, MAPABLE_EDGE_PROXY_SECRET)
+# across wrangler deploy so Builds does not wipe owner-set config.
+keep_vars = true
+
+# Non-secret defaults only. Set ORIGIN_URL (and optional MAPABLE_EDGE_PROXY_SECRET)
+# in the Cloudflare dashboard (Workers → mapable → Settings → Variables / Secrets),
+# e.g. https://mapableau-new-mapableau.vercel.app
 # Do not commit production secrets here.
 
 [observability]

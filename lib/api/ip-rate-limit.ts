@@ -10,7 +10,7 @@ import { resolveClientIp } from "@/lib/edge/cloudflare-headers";
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 
 export function getClientIp(request: Request): string {
-  return resolveClientIp(request.headers) ?? "anonymous";
+  return resolveClientIp(request.headers, process.env) ?? "anonymous";
 }
 
 /** @returns true when the request is allowed; false when limited. */

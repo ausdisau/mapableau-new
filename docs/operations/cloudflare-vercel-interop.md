@@ -16,19 +16,26 @@ This is **not** an OpenNext / full Cloudflare Pages migration. The Next app stay
 
 ## Header contract
 
-When the Worker proxies to Vercel it sets:
+When the Worker proxies to Vercel it strips any client-supplied `x-mapable-*`
+headers, then sets:
 
 | Header                | Value                              |
 | --------------------- | ---------------------------------- |
 | `x-mapable-edge`      | `cloudflare`                       |
 | `x-mapable-edge-colo` | CF colo (when available)           |
 | `x-mapable-client-ip` | Visitor IP from `CF-Connecting-IP` |
+| `x-mapable-edge-auth` | Shared secret (when configured)    |
 | `x-forwarded-for`     | Same visitor IP                    |
 | `x-forwarded-host`    | Host the client used on the Worker |
 | `host`                | Host of `ORIGIN_URL` (Vercel)      |
 
 Next helpers: `lib/edge/cloudflare-headers.ts`  
-`getClientIp` prefers `x-mapable-client-ip` so rate limits stay accurate behind the proxy.
+`getClientIp` trusts `x-mapable-client-ip` **only** when `MAPABLE_EDGE_PROXY_SECRET`
+matches on both sides. Otherwise it uses platform IP headers
+(`x-vercel-forwarded-for` / `x-real-ip` / `x-forwarded-for`).
+
+Path safety: the Worker builds the upstream URL by assigning `pathname`/`search`
+onto the configured origin; protocol-relative paths (`//…`) return `400`.
 
 ## Smoke endpoints
 
@@ -48,9 +55,12 @@ Worker ID: `2c18bddb849d4ac392baba90a8fadcda` (script name `mapable`).
 1. Builds **root directory:** `workers/mapable`
 2. **Build command:** `npm ci` (or `npm install`)
 3. **Deploy command:** `npx wrangler deploy` (or `npx wrangler versions upload` if using versions)
-4. **Variable:** `ORIGIN_URL` = Vercel origin HTTPS URL, for example:
-   - Preview / interop: `https://mapableau-new-mapableau.vercel.app`
-   - Production apex (only after §A Production env is healthy): `https://mapable.com.au`
+4. **Variables / secrets** (dashboard; `keep_vars = true` preserves them on deploy):
+   - `ORIGIN_URL` = Vercel origin HTTPS URL, for example:
+     - Preview / interop: `https://mapableau-new-mapableau.vercel.app`
+     - Production apex (only after §A Production env is healthy): `https://mapable.com.au`
+   - `MAPABLE_EDGE_PROXY_SECRET` = shared secret (same value on Vercel) so origin
+     rate limits can trust Worker-stamped client IPs
 
 **Compatibility shim:** root `wrangler.toml` points at `workers/mapable/src/index.ts` so a Builds root of `/` can still deploy the same Worker. Prefer the `workers/mapable` root so Cloudflare stops running the Next `pnpm run build`.
 
@@ -59,7 +69,8 @@ Until Builds is retargeted, GitHub may still show **Workers Builds: mapable** as
 ## Owner: Vercel
 
 1. Keep Production env complete per [OWNER_ACTION_REQUIRED_OPS.md](../remediation/OWNER_ACTION_REQUIRED_OPS.md) §A — agents must not invent secrets.
-2. Optional: set `MAPABLE_EDGE_WORKER_URL` to the public Worker base URL when Vercel needs to call edge-native routes (`/_edge/*`).
+2. Set `MAPABLE_EDGE_PROXY_SECRET` to the same value as the Worker secret (required for `viaCloudflareEdge` / trusted edge IP).
+3. Optional: set `MAPABLE_EDGE_WORKER_URL` to the public Worker base URL when Vercel needs to call edge-native routes (`/_edge/*`).
 
 ## Cutover posture (safe default)
 

@@ -15,12 +15,15 @@ export const dynamic = "force-dynamic";
  * expose secrets. Pair with Worker `GET /_edge/health`.
  */
 export async function GET(request: Request): Promise<NextResponse> {
-  const viaCloudflareEdge = isCloudflareEdgeRequest(request.headers);
+  const viaCloudflareEdge = isCloudflareEdgeRequest(
+    request.headers,
+    process.env,
+  );
   return NextResponse.json(
     {
       status: "ok",
       viaCloudflareEdge,
-      colo: readMapAbleEdgeColo(request.headers),
+      colo: viaCloudflareEdge ? readMapAbleEdgeColo(request.headers) : null,
       edgeWorkerConfigured: Boolean(resolveEdgeWorkerBaseUrl()),
     },
     {

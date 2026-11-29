@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAPABLE_CLIENT_IP_HEADER,
+  MAPABLE_EDGE_AUTH_HEADER,
   MAPABLE_EDGE_COLO_HEADER,
   MAPABLE_EDGE_HEADER,
   MAPABLE_EDGE_VALUE,
@@ -13,6 +14,7 @@ import {
 import { isEdgeNativePath } from "../../workers/mapable/src/edge-routes";
 import {
   buildOriginRequest,
+  buildOriginTargetUrl,
   normalizeOriginUrl,
   wouldProxyToSelf,
 } from "../../workers/mapable/src/proxy";
@@ -41,12 +43,37 @@ describe("workers/mapable proxy helpers", () => {
     ).toBe(true);
   });
 
+  it("rejects protocol-relative paths that would rewrite the origin host", () => {
+    const origin = "https://mapableau-new-mapableau.vercel.app";
+    expect(
+      buildOriginTargetUrl(
+        "https://mapable.example.workers.dev//evil.example/collect",
+        origin,
+      ),
+    ).toBeNull();
+    // URL parser turns `/\\evil.example` into `//evil.example`.
+    expect(
+      buildOriginTargetUrl(
+        "https://mapable.example.workers.dev/\\evil.example/collect",
+        origin,
+      ),
+    ).toBeNull();
+    expect(
+      buildOriginRequest(
+        new Request(
+          "https://mapable.example.workers.dev//evil.example/collect",
+        ),
+        origin,
+      ),
+    ).toBeNull();
+  });
+
   it("keeps /_edge paths on the Worker", () => {
     expect(isEdgeNativePath("/_edge/health")).toBe(true);
     expect(isEdgeNativePath("/api/health/live")).toBe(false);
   });
 
-  it("builds an origin request with interop headers", () => {
+  it("builds an origin request with interop headers and strips client stamps", () => {
     const incoming = new Request(
       "https://mapable.example.workers.dev/api/health/edge?x=1",
       {
@@ -55,6 +82,9 @@ describe("workers/mapable proxy helpers", () => {
           "cf-connecting-ip": "203.0.113.50",
           cookie: "session=abc",
           connection: "keep-alive",
+          "x-mapable-edge": "spoofed",
+          "x-mapable-client-ip": "1.2.3.4",
+          "x-mapable-edge-auth": "attacker",
         },
       },
     );
@@ -63,10 +93,17 @@ describe("workers/mapable proxy helpers", () => {
       incoming,
       "https://mapableau-new-mapableau.vercel.app",
       { colo: "SYD" },
+      "real-edge-secret",
     );
+
+    expect(upstream).not.toBeNull();
+    if (!upstream) return;
 
     expect(upstream.url).toBe(
       "https://mapableau-new-mapableau.vercel.app/api/health/edge?x=1",
+    );
+    expect(new URL(upstream.url).host).toBe(
+      "mapableau-new-mapableau.vercel.app",
     );
     expect(upstream.headers.get("host")).toBe(
       "mapableau-new-mapableau.vercel.app",
@@ -77,6 +114,9 @@ describe("workers/mapable proxy helpers", () => {
     expect(upstream.headers.get(MAPABLE_EDGE_HEADER)).toBe(MAPABLE_EDGE_VALUE);
     expect(upstream.headers.get(MAPABLE_EDGE_COLO_HEADER)).toBe("SYD");
     expect(upstream.headers.get(MAPABLE_CLIENT_IP_HEADER)).toBe("203.0.113.50");
+    expect(upstream.headers.get(MAPABLE_EDGE_AUTH_HEADER)).toBe(
+      "real-edge-secret",
+    );
     expect(upstream.headers.get("x-forwarded-for")).toBe("203.0.113.50");
     expect(upstream.headers.get("cookie")).toBe("session=abc");
     expect(upstream.headers.get("connection")).toBeNull();
@@ -88,7 +128,7 @@ describe("workers/mapable proxy helpers", () => {
     ).toBe("203.0.113.7");
   });
 
-  it("keeps Worker name mapable in both wrangler configs", () => {
+  it("keeps Worker name mapable and keep_vars in wrangler configs", () => {
     const root = readFileSync(
       path.resolve(process.cwd(), "wrangler.toml"),
       "utf8",
@@ -100,5 +140,7 @@ describe("workers/mapable proxy helpers", () => {
     expect(root).toMatch(/name\s*=\s*"mapable"/);
     expect(pkg).toMatch(/name\s*=\s*"mapable"/);
     expect(root).toContain("workers/mapable/src/index.ts");
+    expect(root).toMatch(/keep_vars\s*=\s*true/);
+    expect(pkg).toMatch(/keep_vars\s*=\s*true/);
   });
 });
