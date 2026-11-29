@@ -1,6 +1,6 @@
 # Local government and council accessibility linkages
 
-**Review date:** 28 November 2026, Australia/Sydney.
+**Review date:** 29 November 2026, Australia/Sydney. NSW source retrieval remains dated 28 November 2026.
 
 **Status:** Implemented, not independently verified in production. The stored snapshot, boundary receipt and council registry were inspected; the matcher passed 17 focused geometry tests. Deployment and wider API/UI verification belong in the implementation report.
 
@@ -17,6 +17,8 @@ Three relationships must remain distinct:
 The current addition establishes the first relationship and supplies references for the second. It does not establish the third. No council facility inventory is automatically imported, and no operator partnership, accessible route, live parking vacancy or compliance assessment is implied.
 
 The [community contract](../../lib/access/community-infrastructure/types.ts) now permits `properties.councilJurisdiction` and `meta.councilLinkage`. Their [types](../../lib/access/community-infrastructure/council-types.ts) retain source IDs, match status, dates and explicit `assetOwnership: "not_established"`. These optional fields allow older snapshots to remain readable while refreshes add the linkage.
+
+The separate [ABS data atlas slice](community-infrastructure-data-atlas.md) adds `properties.statisticalGeography` and `meta.atlasContext`. It independently matches the same display coordinate to ABS LGA 2021 polygons, without deriving statistical codes from the council identity. It does not change this jurisdiction evidence or import demographic observations. Agreement between the two sets of sample point counts does not establish equivalent boundaries or a current-to-2021 council crosswalk.
 
 ## Boundary source, rights and dates
 
@@ -63,7 +65,7 @@ The matcher uses the existing display coordinate. OSM nodes may be mapped points
 
 ### Geometry and uncertainty rules
 
-The maintainer matcher is implemented in [`council-geometry.ts`](../../lib/access/community-infrastructure/council-geometry.ts). Its behaviour is:
+The maintainer matcher is implemented in [`council-geometry.ts`](../../lib/access/community-infrastructure/council-geometry.ts), using polygon operations shared with the independent ABS matcher in `boundary-geometry.ts`. Its behaviour is:
 
 - Respect Polygon/MultiPolygon parts and interior holes; being inside a hole is not being inside the council polygon.
 - Return `ambiguous` for a point touching an outer or hole edge, including a single candidate boundary, or lying within overlapping polygons.
@@ -101,7 +103,7 @@ MapAble Access and GAIS maintainers should own any future crosswalk. A local-gov
 | Hours, keys, restrictions and temporary closure           | Keep conditions and their dates separately from stable asset characteristics. Do not infer open-now or functioning equipment.                                                                                               |
 | Publisher, release, licence and attribution               | Archive release-specific rights and evidence of permission before bulk redistribution or OSM contribution. A public webpage is insufficient.                                                                                |
 
-Related measurement requirements are in the [built-environment brief](community-infrastructure-built-environment.md); statistical-geography joins have separate gates in the [ABS context brief](community-infrastructure-abs-context.md). The [Australian data atlas reference brief](community-infrastructure-data-atlas.md) distinguishes national discovery tools, ABS statistical geographies and the implemented NSW boundary source.
+Related measurement requirements are in the [built-environment brief](community-infrastructure-built-environment.md). The [Australian data atlas brief](community-infrastructure-data-atlas.md) documents the implemented independent ABS LGA 2021 point association and regional links alongside the separate NSW jurisdiction source. Statistical observations and demographic analysis retain their own retrieval, measure, coverage and interpretation gates in the [ABS context brief](community-infrastructure-abs-context.md).
 
 ## Manual refresh, tests and failure recovery
 
@@ -113,7 +115,9 @@ The existing manual OSM refresh command remains:
 node --import tsx scripts/refresh-community-infrastructure.ts all
 ```
 
-The single-window forms use `parramatta`, `penrith` or `blacktown`. The supported downloaded-response form remains `--from-file AREA FILE --retrieved-at ISO_TIMESTAMP`, with actual receipt time supplied. These refreshes use the reviewed local boundary input; they do not imply that council pages or boundary geometry are fetched on every request. Replacing the boundary extract requires a new receipt and rights review before recomputing matches.
+The single-window forms use `parramatta`, `penrith` or `blacktown`. The supported downloaded-response form remains `--from-file AREA FILE --retrieved-at ISO_TIMESTAMP`, with actual receipt time supplied. These refreshes validate both reviewed local NSW and ABS boundary inputs and compute their associations independently; they do not fetch council pages or boundary geometry on public requests. The local-only `--relink-geographies` option recomputes associations without refreshing OSM source records or their retrieval dates. See the [dataset README](../../data/community-infrastructure/README.md). Replacing a boundary extract requires a matching receipt, source metadata and rights review before recomputing matches.
+
+Normal and downloaded-response refreshes materialize compatible ABS sidecar associations before changing the snapshot generation time, so a one-area refresh retains compatible statistical context for untouched areas. The separate local-only `--atlas-sidecar` option atomically replaces only the ABS derivative and leaves the source snapshot, including council associations and source dates, byte for byte unchanged. These operations do not derive statistical codes from council names or change the jurisdiction evidence into an asset-ownership claim.
 
 The 17 passing tests in [`community-infrastructure-councils.test.ts`](../../tests/community-infrastructure-councils.test.ts) cover geometry and receipt validation, including holes, edges, overlapping candidates, unmatched points, coordinate order, integrity/count mismatches, invalid rings and the stored snapshot. The focused command is:
 
@@ -123,7 +127,7 @@ corepack pnpm exec vitest run tests/community-infrastructure-councils.test.ts
 
 API/UI acceptance must preserve match status and ownership limits and make source links available through a keyboard and screen-reader equivalent list. No colour-only jurisdiction or confidence cue should be required. These broader results are recorded in the implementation report rather than inferred from geometry tests.
 
-**Security and privacy:** Publish infrastructure and council references only. No participant health profile, travel history or personal location is needed for this deterministic join. Future participant reports require existing consent and moderation controls; source text remains untrusted input.
+**Security and privacy:** Publish public infrastructure, geography context and council references. No participant health profile, travel history or personal location is needed for these deterministic joins. Future participant reports require existing consent and moderation controls; source text remains untrusted input.
 
 **Failure and rollback:** Failed geometry or receipt validation must preserve the previous approved snapshot. A missing join remains explicitly unjoined; an inaccessible council page must not remove the facility or change its access claim. Keep an audit trail, original evidence and the ability to roll back geometry, receipt and generated associations together. The fallback is the source-reported facility with no stronger council assignment.
 

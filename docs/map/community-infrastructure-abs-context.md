@@ -1,14 +1,14 @@
 # ABS statistical context for community infrastructure
 
-**Review date:** 28 November 2026, Australia/Sydney.
+**Review date:** 29 November 2026, Australia/Sydney. The SDMX metadata retrieval assessment below was performed on 28 November 2026; this update distinguishes it from the subsequently implemented geography slice.
 
-**Status:** Verified documentation and dated saved ABS metadata; proposed analysis only. No observations, population counts, geographic join or live ABS layer were imported.
+**Status:** Historical SDMX retrieval evidence and proposed statistical-observation analysis. No SDMX observations or population counts have been imported. The separate ABS LGA 2021 geography extract, independent marker association and regional links are implemented and documented in the [data atlas brief](community-infrastructure-data-atlas.md); they do not establish a successful SDMX observation read.
 
 ## Decision and current state
 
 ABS area statistics could help MapAble identify places where better infrastructure evidence and participant consultation deserve attention. They cannot establish whether a particular person needs a parking space, toilet or accessible path.
 
-The current [community infrastructure layer](community-infrastructure.md) contains source-reported OSM features in three town-centre rectangles. Keep that public facility contract unchanged. A future ABS context view should retain its own statistical geography, reference period, measure and provenance and link to infrastructure through a reviewed geographic analysis. It must not attach an area's characteristics to individuals or give a facility a demographic accessibility score.
+The current [community infrastructure layer](community-infrastructure.md) contains source-reported OSM features in three town-centre rectangles, with separate NSW council and ABS LGA 2021 display-point associations. The added geography preserves original facility attributes and evidence status; `meta.atlasContext.demographicDataStatus` remains `not_imported`. A future statistical-observation view must retain its reference period, measure, denominator and provenance, verify compatible geography and disclose partial infrastructure coverage. It must not attach an area's characteristics to individuals or give a facility a demographic accessibility score.
 
 ## Inspected API contract and current documentation
 
@@ -59,13 +59,13 @@ ABS [2021 Census processing guidance](https://www.abs.gov.au/census/guide-census
 
 **Proposed inference:** an area with a relevant population context and poorly documented infrastructure may warrant an access audit and community discussion. It is not evidence of an infrastructure shortage, personal need, facility use, unmet demand or a causal relationship. Missing OSM records can indicate missing mapping, and current study-window records are not a complete inventory.
 
-## Geographic join and architecture gates
+## Statistical-observation join and architecture gates
 
 The rectangles in [community configuration](../../lib/access/community-infrastructure/config.ts) are not ABS LGAs or SA2s. Do not divide their facility counts by whole-LGA population counts, assign an LGA total to a rectangle or allocate population by simple land-area overlap.
 
-ABS provides [2021 boundary downloads](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files). A future analysis should explicitly select the matching boundary release, codes and coordinate reference system; its [current geography guidance](https://www.abs.gov.au/statistics/statistical-geography/using-statistical-geography) also distinguishes later editions. Retain the 2021 statistical period alongside the infrastructure observation/retrieval dates.
+ABS provides [2021 boundary downloads](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files). The implemented [data atlas slice](community-infrastructure-data-atlas.md) instead retains an exact bounded extract from the official ASGS2021 LGA MapServer, including source codes, vintage, CRS and receipt. It matches each facility display point independently of the NSW council association. This establishes statistical geography for those points, without importing observations, allocating population or creating a current-to-2021 council crosswalk. Any future observation join still needs compatible codes and release metadata; ABS [geography guidance](https://www.abs.gov.au/statistics/statistical-geography/using-statistical-geography) distinguishes editions. Retain the observation period separately from boundary and infrastructure retrieval dates.
 
-| Gate and owner                                   | Required evidence before implementation                                                                                                                                                  |
+| Gate and owner                                   | Required evidence before statistical-observation implementation                                                                                                                          |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Measure: analyst and participant representatives | Agreed question, numerator, denominator, residence basis, inclusion of not-stated categories, intended interpretation and limits.                                                        |
 | Retrieval: data maintainer                       | Inspected codes and constraints, bounded observation response, exact version/key/period, source URL, original retrieval date, response hash and live/saved mode.                         |

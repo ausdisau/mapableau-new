@@ -1,6 +1,8 @@
 import type { GaisPoint } from "@/lib/gais/contracts/geometry";
 import type { GaisGeoJsonFeatureProperties } from "@/lib/gais/geojson/converters";
 
+import type { AtlasContext } from "./atlas-context";
+import type { AtlasGeographyAssociation } from "./atlas-types";
 import type { CouncilJurisdiction, CouncilLinkage } from "./council-types";
 
 export type CommunityAreaId = "parramatta" | "penrith" | "blacktown";
@@ -50,6 +52,8 @@ export type CommunityInfrastructureFeature = {
     sourceTags: Record<string, string>;
     /** Boundary association for the display point; separate from OSM access evidence. */
     councilJurisdiction?: CouncilJurisdiction;
+    /** Independent ABS statistical geography; never a council ownership or access claim. */
+    statisticalGeography?: AtlasGeographyAssociation;
   };
 };
 
@@ -71,6 +75,7 @@ export type CommunityInfrastructureCollection = {
     notice: string;
     attribution: string;
     councilLinkage?: CouncilLinkage;
+    atlasContext?: AtlasContext;
     sources: Array<{
       id: string;
       url: string;

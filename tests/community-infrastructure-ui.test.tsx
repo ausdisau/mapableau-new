@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommunityInfrastructureExplorer } from "@/components/accessibility-map/community/CommunityInfrastructureExplorer";
@@ -272,6 +273,52 @@ describe("community infrastructure participant interface", () => {
         .getByRole("list", { name: "Community infrastructure results" })
         .contains(card),
     ).toBe(true);
+  });
+
+  it("focuses the first newly revealed record when Show more is activated from the keyboard", async () => {
+    const many = Array.from({ length: 81 }, (_, index) => ({
+      ...feature,
+      id: `osm:way:${100 + index}`,
+      properties: {
+        ...feature.properties,
+        id: `osm:way:${100 + index}`,
+        name: `Synthetic place ${index + 1}`,
+      },
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(response(collection(many))),
+    );
+    const user = userEvent.setup();
+    render(<CommunityInfrastructureExplorer />);
+    await screen.findByRole("article", { name: "Synthetic place 1" });
+    expect(
+      screen.queryByRole("article", { name: "Synthetic place 41" }),
+    ).toBeNull();
+
+    screen
+      .getByRole("button", { name: "Show more places (41 remaining)" })
+      .focus();
+    await user.keyboard("{Enter}");
+    const firstNew = await screen.findByRole("article", {
+      name: "Synthetic place 41",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(firstNew));
+    expect(
+      screen.getByRole("article", { name: "Synthetic place 80" }),
+    ).toBeTruthy();
+
+    screen
+      .getByRole("button", { name: "Show more places (1 remaining)" })
+      .focus();
+    await user.keyboard("{Enter}");
+    const last = await screen.findByRole("article", {
+      name: "Synthetic place 81",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(last));
+    expect(
+      screen.queryByRole("button", { name: /Show more places/ }),
+    ).toBeNull();
   });
 
   it("keeps a loading failure separate from no facilities and allows retry", async () => {

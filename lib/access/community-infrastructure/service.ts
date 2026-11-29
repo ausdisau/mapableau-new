@@ -1,5 +1,12 @@
+import atlasAssociationsData from "@/data/community-infrastructure/atlas-associations.json";
 import snapshotData from "@/data/community-infrastructure/osm-snapshot.json";
 
+import {
+  applyAtlasAssociations,
+  type AtlasAssociationsSidecar,
+} from "./atlas-associations";
+import { getAtlasContext } from "./atlas-context";
+import { ABS_LGA_2021_SOURCE } from "./atlas-source";
 import {
   COMMUNITY_AREAS,
   COMMUNITY_NOTICE,
@@ -25,7 +32,10 @@ import type {
 // JSON coordinate tuples and literal fields to arrays/strings. The ingester
 // validates source data; shipped-snapshot invariant tests validate this boundary
 // again, including every point, source identity and claim state in all areas.
-const bundledSnapshot = snapshotData as unknown as CommunitySnapshot;
+const bundledSnapshot = applyAtlasAssociations(
+  snapshotData as unknown as CommunitySnapshot,
+  atlasAssociationsData as unknown as AtlasAssociationsSidecar,
+);
 
 export type CommunityQuery = {
   area: CommunityAreaId;
@@ -161,8 +171,9 @@ export function getCommunityInfrastructure(
         "Bounded OpenStreetMap facility display points; no independently assessed access or routing",
       liveNationalRouting: false,
       notice: COMMUNITY_NOTICE,
-      attribution: `${OSM_ATTRIBUTION}; ${COUNCIL_BOUNDARY_SOURCE.attribution}`,
+      attribution: `${OSM_ATTRIBUTION}; ${COUNCIL_BOUNDARY_SOURCE.attribution}; ${ABS_LGA_2021_SOURCE.attribution}`,
       councilLinkage: getCouncilLinkage(region?.features ?? []),
+      atlasContext: getAtlasContext(region?.features ?? []),
       sources: [
         {
           id: "openstreetmap",
@@ -175,6 +186,12 @@ export function getCommunityInfrastructure(
           url: COUNCIL_BOUNDARY_SOURCE.url,
           licence: COUNCIL_BOUNDARY_SOURCE.licence,
           licenceUrl: COUNCIL_BOUNDARY_SOURCE.licenceUrl,
+        },
+        {
+          id: ABS_LGA_2021_SOURCE.id,
+          url: ABS_LGA_2021_SOURCE.url,
+          licence: ABS_LGA_2021_SOURCE.licence,
+          licenceUrl: ABS_LGA_2021_SOURCE.licenceUrl,
         },
       ],
     },

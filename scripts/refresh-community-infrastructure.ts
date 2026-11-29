@@ -4,6 +4,14 @@ import { open, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
+  applyAtlasAssociations,
+  type AtlasAssociationsSidecar,
+} from "../lib/access/community-infrastructure/atlas-associations";
+import {
+  atlasGeographyForPoint,
+  parseAtlasBoundarySnapshot,
+} from "../lib/access/community-infrastructure/atlas-geometry";
+import {
   buildCommunityOverpassQuery,
   COMMUNITY_AREAS,
   getCommunityArea,
@@ -18,7 +26,7 @@ import type { CommunitySnapshot } from "../lib/access/community-infrastructure/t
 const ENDPOINT = "https://overpass-api.de/api/interpreter";
 const MAX_BYTES = 4_000_000;
 const USAGE =
-  "Usage: node --import tsx scripts/refresh-community-infrastructure.ts [all|parramatta|penrith|blacktown] OR --from-file AREA FILE --retrieved-at ISO_TIMESTAMP";
+  "Usage: node --import tsx scripts/refresh-community-infrastructure.ts [all|parramatta|penrith|blacktown] OR --from-file AREA FILE --retrieved-at ISO_TIMESTAMP OR --relink-geographies OR --atlas-sidecar";
 
 async function readBoundedFileBytes(filename: string): Promise<Buffer> {
   const file = await open(path.resolve(filename), "r");
@@ -72,12 +80,14 @@ async function readBoundedResponse(response: Response): Promise<unknown> {
 async function main() {
   const args = process.argv.slice(2);
   const fromFile = args[0] === "--from-file";
+  const sidecarOnly = args[0] === "--atlas-sidecar";
+  const relink = args[0] === "--relink-geographies" || sidecarOnly;
   if (
     (fromFile && (args.length !== 5 || args[3] !== "--retrieved-at")) ||
     (!fromFile && args.length > 1)
   )
     throw new Error(USAGE);
-  const areaArg = fromFile ? args[1] : (args[0] ?? "all");
+  const areaArg = relink ? "all" : fromFile ? args[1] : (args[0] ?? "all");
   const receiptTime = fromFile ? args[4] : undefined;
   if (
     fromFile &&
@@ -112,6 +122,20 @@ async function main() {
       sha256: createHash("sha256").update(boundaryBytes).digest("hex"),
     },
   );
+  const atlasBytes = await readBoundedFileBytes(
+    "data/community-infrastructure/abs-lga-2021-boundaries.geojson",
+  );
+  const atlasReceipt = await readBoundedFile(
+    "data/community-infrastructure/abs-lga-2021-boundaries-receipt.json",
+  );
+  const atlasBoundaries = parseAtlasBoundarySnapshot(
+    JSON.parse(atlasBytes.toString("utf8")),
+    atlasReceipt,
+    {
+      byteLength: atlasBytes.byteLength,
+      sha256: createHash("sha256").update(atlasBytes).digest("hex"),
+    },
+  );
   const output = path.resolve(
     "data/community-infrastructure/osm-snapshot.json",
   );
@@ -122,33 +146,125 @@ async function main() {
     typeof prior.areas !== "object"
   )
     throw new Error("Invalid existing snapshot");
-  const next: CommunitySnapshot = { ...prior, areas: { ...prior.areas } };
+  if (sidecarOnly) {
+    if (typeof prior.generatedAt !== "string" || !prior.generatedAt)
+      throw new Error(
+        "A dated source snapshot is required for an atlas sidecar",
+      );
+    const sidecar: AtlasAssociationsSidecar = {
+      schemaVersion: 1,
+      sourceSnapshotGeneratedAt: prior.generatedAt,
+      boundarySourceId: "abs-asgs3-lga2021",
+      geographyType: "LGA",
+      geographyVintage: 2021,
+      boundaryRetrievedAt: atlasBoundaries.retrievedAt,
+      areas: {},
+    };
+    for (const area of COMMUNITY_AREAS) {
+      const region = prior.areas[area.id];
+      if (!region) continue;
+      const associations: NonNullable<
+        AtlasAssociationsSidecar["areas"][typeof area.id]
+      >["associations"] = {};
+      for (const feature of region.features) {
+        if (
+          !feature.id ||
+          feature.properties.id !== feature.id ||
+          feature.properties.area !== area.id ||
+          feature.properties.source.retrievedAt !== region.retrievedAt ||
+          Object.prototype.hasOwnProperty.call(associations, feature.id)
+        )
+          throw new Error("Invalid source identity for atlas sidecar");
+        associations[feature.id] = atlasGeographyForPoint(
+          feature.geometry.coordinates,
+          atlasBoundaries,
+        );
+      }
+      sidecar.areas[area.id] = {
+        retrievedAt: region.retrievedAt,
+        osmBaseTimestamp: region.osmBaseTimestamp,
+        inputElementCount: region.inputElementCount,
+        featureCount: region.features.length,
+        associations,
+      };
+    }
+    const attached = applyAtlasAssociations(prior, sidecar);
+    let count = 0;
+    for (const area of COMMUNITY_AREAS) {
+      const region = prior.areas[area.id];
+      if (!region) continue;
+      const associated = attached.areas[area.id];
+      for (const feature of region.features) {
+        count += 1;
+        if (
+          !Object.prototype.hasOwnProperty.call(
+            feature.properties,
+            "statisticalGeography",
+          ) &&
+          !associated?.features.find((record) => record.id === feature.id)
+            ?.properties.statisticalGeography
+        )
+          throw new Error("Atlas sidecar validation failed; output preserved");
+      }
+    }
+    if (count === 0)
+      throw new Error("Empty atlas sidecar requires manual investigation");
+    const sidecarOutput = path.resolve(
+      "data/community-infrastructure/atlas-associations.json",
+    );
+    const temporary = `${sidecarOutput}.${process.pid}.tmp`;
+    await writeFile(temporary, `${JSON.stringify(sidecar, null, 2)}\n`, {
+      flag: "wx",
+    });
+    await rename(temporary, sidecarOutput);
+    console.log(
+      `Atlas sidecar written atomically for ${count} source records; original OSM snapshot unchanged.`,
+    );
+    return;
+  }
+  // Materialize compatible derived context before changing the source snapshot's
+  // global timestamp. A one-area refresh must retain context for untouched areas;
+  // the old sidecar is intentionally inapplicable after that timestamp changes.
+  const next: CommunitySnapshot = relink
+    ? { ...prior, areas: { ...prior.areas } }
+    : applyAtlasAssociations(
+        prior,
+        await readBoundedFile(
+          "data/community-infrastructure/atlas-associations.json",
+        ),
+      );
   // Sequential requests to one fixed host. Runtime API requests never reach this source.
   for (const area of selected) {
     if (!area) throw new Error("Unknown study area");
-    let source: unknown;
-    let retrievedAt: string;
-    if (fromFile && receiptTime) {
-      source = await readBoundedFile(args[2]);
-      retrievedAt = new Date(receiptTime).toISOString();
+    let result;
+    if (relink) {
+      result = prior.areas[area.id];
+      if (!result) continue;
     } else {
-      const response = await fetch(ENDPOINT, {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(40_000),
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent":
-            "MapAble-Community-Infrastructure/0.1 (https://mapable.com.au)",
-        },
-        body: new URLSearchParams({
-          data: buildCommunityOverpassQuery(area.id),
-        }),
-      });
-      source = await readBoundedResponse(response);
-      retrievedAt = new Date().toISOString();
+      let source: unknown;
+      let retrievedAt: string;
+      if (fromFile && receiptTime) {
+        source = await readBoundedFile(args[2]);
+        retrievedAt = new Date(receiptTime).toISOString();
+      } else {
+        const response = await fetch(ENDPOINT, {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(40_000),
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent":
+              "MapAble-Community-Infrastructure/0.1 (https://mapable.com.au)",
+          },
+          body: new URLSearchParams({
+            data: buildCommunityOverpassQuery(area.id),
+          }),
+        });
+        source = await readBoundedResponse(response);
+        retrievedAt = new Date().toISOString();
+      }
+      result = normaliseOverpassResponse(source, area, retrievedAt);
     }
-    const result = normaliseOverpassResponse(source, area, retrievedAt);
     if (result.features.length === 0)
       throw new Error(
         `Empty ${area.id} refresh requires manual investigation; previous snapshot preserved`,
@@ -158,10 +274,14 @@ async function main() {
         feature.geometry.coordinates,
         councilBoundaries,
       );
+      feature.properties.statisticalGeography = atlasGeographyForPoint(
+        feature.geometry.coordinates,
+        atlasBoundaries,
+      );
     }
     next.areas[area.id] = result;
     console.log(
-      `${area.id}: ${result.features.length} source-reported features from ${result.inputElementCount} OSM objects`,
+      `${area.id}: ${result.features.length} source-reported features from ${result.inputElementCount} OSM objects${relink ? "; geography associations relinked without source refresh" : ""}`,
     );
   }
   next.generatedAt = new Date().toISOString();

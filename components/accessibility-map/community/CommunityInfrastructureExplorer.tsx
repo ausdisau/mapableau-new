@@ -17,6 +17,10 @@ import type {
 import { mapableInteractiveFocusRing } from "@/lib/marketing/mapable-care-tokens";
 
 import {
+  AtlasGeographyEvidence,
+  CommunityAtlasInformation,
+} from "./CommunityAtlasInformation";
+import {
   CommunityCouncilInformation,
   CouncilJurisdictionEvidence,
   CouncilJurisdictionSummary,
@@ -186,6 +190,9 @@ function InfrastructureCard({
           <CouncilJurisdictionEvidence
             jurisdiction={properties.councilJurisdiction}
             boundarySource={boundarySource}
+          />
+          <AtlasGeographyEvidence
+            association={properties.statisticalGeography}
           />
         </dl>
         <p className="text-slate-600">
@@ -424,6 +431,12 @@ export function CommunityInfrastructureExplorer() {
             loading={loading}
           />
 
+          <CommunityAtlasInformation
+            context={data?.meta.atlasContext}
+            areaLabel={COMMUNITY_AREA_LABELS[area]}
+            loading={loading}
+          />
+
           <div className="rounded-2xl bg-[#F6FBFC] p-5 text-sm leading-6">
             <h2 className="font-bold">What to check before a visit</h2>
             <p className="mt-2 text-slate-700">
@@ -591,9 +604,13 @@ export function CommunityInfrastructureExplorer() {
             {features.length > shown.length ? (
               <button
                 type="button"
-                onClick={() =>
-                  setListLimit((current) => current + LIST_PAGE_SIZE)
-                }
+                onClick={() => {
+                  const firstNew = features[shown.length];
+                  setListLimit((current) => current + LIST_PAGE_SIZE);
+                  // New cards precede this button; move focus to their start
+                  // so keyboard users do not skip the newly revealed records.
+                  if (firstNew) setSelectedId(firstNew.id);
+                }}
                 className={`mt-5 min-h-12 rounded-xl border border-slate-300 px-5 font-semibold ${mapableInteractiveFocusRing}`}
               >
                 Show more places ({features.length - shown.length} remaining)

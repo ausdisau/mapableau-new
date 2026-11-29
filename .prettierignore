@@ -100,4 +100,9 @@ pnpm-lock.yaml
 # Preserve third-party source bytes and their recorded provenance.
 data/community-infrastructure/nsw-lga-boundaries.geojson
 data/community-infrastructure/nsw-lga-boundaries-receipt.json
+data/community-infrastructure/abs-lga-2021-boundaries.geojson
+data/community-infrastructure/abs-lga-2021-boundaries-receipt.json
 public/map-symbols/nps/
+
+# Generated statistical associations use the maintainer command's JSON output.
+data/community-infrastructure/atlas-associations.json

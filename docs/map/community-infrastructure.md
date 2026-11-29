@@ -1,10 +1,10 @@
 # Community infrastructure layer
 
-**Review date:** 28 November 2026, Australia/Sydney.
+**Review date:** 29 November 2026, Australia/Sydney.
 
 **Status:** Implemented, not independently verified in production.
 
-**Scope:** Public, read-only OpenStreetMap facility discovery for bounded Western Sydney study windows, with NSW council boundary associations and official council reference links.
+**Scope:** Public, read-only OpenStreetMap facility discovery for bounded Western Sydney study windows, with NSW council boundary associations, independent ABS LGA 2021 statistical geography, regional lookup links and official council references. Demographic observations remain unimported.
 
 ## Problem and participant outcome
 
@@ -16,20 +16,24 @@ This slice adds source-reported parking, toilets and public spaces to MapAble th
 
 The implementation is present in the paths below. Import counts, successful commands, browser results, commit identity and deployment evidence must be recorded in the accompanying change report. This overview does not substitute a planned check for an executed check.
 
-| Capability           | Evidence path                                             | Boundary                                                                                          |
-| -------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Public page          | `app/accessibility-map/community/page.tsx`                | Linked from `/accessibility-map`; list-first participant interface.                               |
-| GeoJSON read API     | `app/api/access/community-infrastructure/route.ts`        | Reads the packaged snapshot; no database or upstream source call.                                 |
-| Source normalization | `lib/access/community-infrastructure/normalise.ts`        | Deterministic OSM-to-GAIS projection with source-specific extensions.                             |
-| Query and filtering  | `lib/access/community-infrastructure/service.ts`          | Bounded, allowlisted filters over one selected study window.                                      |
-| Manual refresh       | `scripts/refresh-community-infrastructure.ts`             | Fixed Overpass source; no OSM edits, scheduled job or participant records.                        |
-| Dataset              | `data/community-infrastructure/osm-snapshot.json`         | Reviewed source snapshot, with per-area retrieval and OSM base timestamps.                        |
-| Council linkage      | `lib/access/community-infrastructure/council-geometry.ts` | Maintainer-time point-in-polygon match to a checked NSW boundary extract; no ownership inference. |
-| Council references   | `data/community-infrastructure/council-references.json`   | Official reference links and boundary provenance, separate from facility-data import rights.      |
-| Interface            | `components/accessibility-map/community/`                 | Optional Leaflet map, equivalent list, evidence details and export.                               |
-| Focused tests        | `tests/community-infrastructure*.test.*`                  | Source semantics, API limits and participant-interface behaviour.                                 |
+| Capability             | Evidence path                                               | Boundary                                                                                                          |
+| ---------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Public page            | `app/accessibility-map/community/page.tsx`                  | Linked from `/accessibility-map`; list-first participant interface.                                               |
+| GeoJSON read API       | `app/api/access/community-infrastructure/route.ts`          | Reads the packaged snapshot; no database or upstream source call.                                                 |
+| Source normalization   | `lib/access/community-infrastructure/normalise.ts`          | Deterministic OSM-to-GAIS projection with source-specific extensions.                                             |
+| Query and filtering    | `lib/access/community-infrastructure/service.ts`            | Bounded, allowlisted filters over one selected study window.                                                      |
+| Manual refresh         | `scripts/refresh-community-infrastructure.ts`               | Fixed Overpass source; no OSM edits, scheduled job or participant records.                                        |
+| Dataset                | `data/community-infrastructure/osm-snapshot.json`           | Reviewed source snapshot, with per-area retrieval and OSM base timestamps.                                        |
+| Council linkage        | `lib/access/community-infrastructure/council-geometry.ts`   | Maintainer-time point-in-polygon match to a checked NSW boundary extract; no ownership inference.                 |
+| Statistical geography  | `lib/access/community-infrastructure/atlas-geometry.ts`     | Independent maintainer-time display-point match to a checked ABS LGA 2021 extract; no council-name crosswalk.     |
+| Association attachment | `lib/access/community-infrastructure/atlas-associations.ts` | Module-load compatibility guards and immutable sidecar attachment; embedded associations take precedence.         |
+| Regional context       | `lib/access/community-infrastructure/atlas-context.ts`      | Whole-window counts and ABS region links, separate from filtered result counts and demographic data.              |
+| Council references     | `data/community-infrastructure/council-references.json`     | Official reference links and boundary provenance, separate from facility-data import rights.                      |
+| Interface              | `components/accessibility-map/community/`                   | Optional Leaflet map, equivalent list, evidence details and export.                                               |
+| Focused tests          | `tests/community-infrastructure*.test.*`                    | Source semantics, API limits and participant-interface behaviour.                                                 |
+| Browser acceptance     | `tests/a11y/community-infrastructure.spec.ts`               | Actual community route, narrow-layout reflow, keyboard operation, source disclosures and automated axe scenarios. |
 
-The facility records are OSM-derived and carry ODbL 1.0 attribution. Council associations use a separate NSW Spatial Services boundary extract under CC BY 4.0, with its attribution retained. These source licences are separate from the application source-code licence and do not establish reuse rights for council facility pages. See the [dataset README](../../data/community-infrastructure/README.md) and [OpenStreetMap copyright information](https://www.openstreetmap.org/copyright).
+The facility records are OSM-derived and carry ODbL 1.0 attribution. Council associations use a separate NSW Spatial Services boundary extract under CC BY 4.0; statistical associations use an ABS LGA 2021 extract under CC BY 4.0. Each publisher's attribution is retained. These source licences are separate from the application source-code licence and do not establish reuse rights for council facility pages. See the [dataset README](../../data/community-infrastructure/README.md) and [OpenStreetMap copyright information](https://www.openstreetmap.org/copyright).
 
 ### Task-session tool roles
 
@@ -42,7 +46,7 @@ The facility records are OSM-derived and carry ODbL 1.0 attribution. Council ass
 
 Map Builder also created an 18-marker companion review map, selecting two records per category in each study window from this same snapshot. Each marker retains its OSM link, source-report status, geometry precision and attribution. The [companion draft](https://mapbuilder.app/map?draft=flT--Lf4om7R_zgZz4fOwg&utm_source=chatgpt) is a sample, not the full dataset or a routing service; Map Builder reported a 30-day retention period unless saved there.
 
-These session actions support scoping and review. Runtime requests read the packaged OSM snapshot with precomputed council associations and the small council-reference registry; they do not call these tools or load boundary polygons per request.
+These session actions support scoping and review. At module load, the public bundle reads the unchanged packaged OSM snapshot, applies compatible derived ABS associations from `data/community-infrastructure/atlas-associations.json`, and retains the small source metadata and council-reference registry. Requests filter that prepared bundle; they do not call these tools, ABS or Digital Atlas, or load raw boundary polygons. The external ABS links open the relevant source website when selected.
 
 The canonical Vercel project for `mapable.com.au` is `mapableau`, as verified through its project-domain records. This work prepares a preview against that existing project. A deployment or readiness claim requires its own successful build and HTTP/browser evidence; this document does not assert a production release or change to the canonical domain.
 
@@ -155,11 +159,27 @@ Each feature's `councilJurisdiction` records `matched`, `ambiguous` or `unmatche
 
 The API accepts registry IDs `city_of_parramatta`, `cumberland_city`, `penrith_city`, `blacktown_city`, `fairfield_city` and `the_hills_shire`; a valid council without matches in the selected window returns zero results. Council-wide inventory or ABS population queries are not implied. See the [council linkage and delivery brief](community-infrastructure-councils.md) for sources, geometry limits and future asset-ID crosswalks.
 
+### Independent ABS statistical geography
+
+Each feature's `properties.statisticalGeography` records a separate match of its displayed coordinate to [ABS ASGS Edition 3 LGA 2021 layer 0](https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer/0). It retains `status`, `method: display_point_in_polygon`, candidate `matches`, exact source code/name/object ID, `geographyType: LGA`, `geographyVintage: 2021`, boundary source and retrieval date. `dataByRegionUrl` links a definite area to the ABS website. The ABS code is read from that source, never inferred from a council name or the NSW `abscode`.
+
+The six-polygon source was retrieved on 29 November 2026 and is preserved with exact bytes, query and checksum. The independent derivation produced 157 Parramatta (`16260`) and eight Cumberland (`12380`) statistical matches in the Parramatta window, 300 Penrith (`16350`) matches and 98 Blacktown (`10750`) matches, with no ambiguous or unmatched associations. These derived associations are stored separately in `atlas-associations.json`; the published `osm-snapshot.json` retains its preceding bytes, including original feature attributes, identities, retrieval/base timestamps, council associations and generation time. The sidecar's `sourceSnapshotGeneratedAt` is an exact anchor to that existing source artifact; it is not a new retrieval or inspection time, and no separate derivation timestamp is supplied. Agreement in this sample does not establish polygon equivalence or a current-to-2021 council crosswalk.
+
+The module-load attachment in `atlas-associations.ts` checks the exact snapshot-generation/source/vintage anchors. A per-area retrieval, OSM base timestamp, input count, feature count or identity-keyset mismatch rejects that area's sidecar. Individual attachment also checks display coordinates, matching feature/property IDs and area identity, the feature's `source.retrievedAt` against its area's retrieval time, and nested association provenance. A mismatch leaves a missing statistical association unjoined and never changes a facility's original fields. Any existing own `statisticalGeography` property takes precedence, including incompatible embedded data; it is preserved rather than replaced by a sidecar fallback. `atlas-context.ts` still excludes incompatible embedded evidence from definite counts. This packaging does not change the public `properties.statisticalGeography` or `meta.atlasContext` contract; it preserves provenance while keeping the original source snapshot unchanged. The sidecar remains a required, syntactically valid JSON import at build time; these compatibility fallbacks apply to its contents, not to a deleted or unparsable file.
+
+`meta.atlasContext` exposes `mode: independent_statistical_boundary_match`, the attributed `boundarySource`, `statisticalAreas`, and separate ambiguous/unmatched/not-joined counts. `countsScope: whole_study_window_before_filters` means all its counts precede category, wheelchair, council, bbox and pagination filters. They count category projections within the bounded window, not whole-LGA facilities. `meta.totalMatched` remains the filtered result count. Missing or incompatible source/vintage/retrieval/coordinate evidence is not counted as a definite statistical match.
+
+`demographicDataStatus: not_imported` is explicit. The endpoint adds no population values, prevalence estimates, new atlas query parameters or demographic network calls. The API's source metadata and attribution cover ABS separately from OSM and NSW. The [data atlas brief](community-infrastructure-data-atlas.md) explains geography vintage versus observation date, source rights, integrity controls and the gates for any future regional statistics import.
+
+ABS region links use `lyr=lga&rgn=CODE` without a pinned release/vintage parameter. They open the current external service, so check its destination geography and reference period before using statistics or comparing areas. The local marker association remains explicitly LGA 2021.
+
 ## Interface, accessibility and privacy
 
 The page starts in list mode. Filters are labelled, result status is announced politely, and source details have explicit disclosure controls. “Map + list” loads Leaflet on request. Letter-and-colour markers have accessible labels and focus the corresponding list card; users can skip the map. Tile or map failure leaves the list available. Network failure, unloaded coverage and no filter matches have separate messages and recovery behaviour.
 
-WCAG 2.2 AA is the acceptance target. Component tests cover focus, list/map parity, source-text safety, filter/export consistency, dates and recovery; they do not prove browser rendering, assistive-technology compatibility or participant usability. Keyboard, screen reader, switch/AAC, text enlargement and mobile-layout checks remain explicit release evidence.
+The **Regional data atlas** panel starts collapsed and provides labelled ABS 2021 codes, whole-window counts, source dates and external regional links. Statistical geography also appears in the feature's evidence disclosure; it is not an accessibility attribute. Current council jurisdiction is labelled separately, and the panel states that demographic values are not imported. These controls and source information remain available without opening the map.
+
+WCAG 2.2 AA is the acceptance target. Component tests cover focus, list/map parity, source-text safety, filter/export consistency, dates and recovery. Dedicated Playwright scenarios now cover this actual route's narrow-layout reflow, keyboard behaviour, disclosures and automated axe checks; the executed results must be recorded for the tested commit. The earlier repository accessibility pass covered other routes, not this page. Neither unit tests nor browser automation establish full assistive-technology compatibility or participant usability. Screen reader, switch/AAC, text enlargement and real-device checks remain explicit release evidence.
 
 This component does not request GPS, send access profiles or create a private journal. Public tags are allowlisted, text bounded and mapper identity fields omitted. Source strings are rendered as text. Site-wide scripts and hosting logs remain part of the wider application's privacy assessment; this feature does not certify their behaviour. Participant reports would require the existing consent, moderation and audit controls before a future write path is enabled.
 
@@ -167,16 +187,24 @@ The map uses `NEXT_PUBLIC_OSM_TILE_URL`, falling back to standard OSM tiles, and
 
 ## File layout and verification commands
 
-| Path                                                                         | Responsibility                                                  |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `lib/access/community-infrastructure/types.ts`                               | Community contract extending GAIS.                              |
-| `lib/access/community-infrastructure/config.ts`                              | Windows, limits, source notice and bounded Overpass query.      |
-| `lib/access/community-infrastructure/normalise.ts`                           | Identity, categories, source dates, claims and GAIS projection. |
-| `lib/access/community-infrastructure/service.ts`                             | Query validation and immutable snapshot filtering.              |
-| `scripts/refresh-community-infrastructure.ts`                                | Manual import and atomic snapshot replacement.                  |
-| `components/accessibility-map/community/CommunityInfrastructureExplorer.tsx` | Filters, list, states, evidence cards and export.               |
-| `components/accessibility-map/community/CommunityInfrastructureMap.tsx`      | Optional Leaflet renderer and tile failure handling.            |
-| `components/accessibility-map/community/presentation.ts`                     | Labels, dates and safe attribution text.                        |
+| Path                                                                         | Responsibility                                                                                         |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `lib/access/community-infrastructure/types.ts`                               | Community contract extending GAIS.                                                                     |
+| `lib/access/community-infrastructure/config.ts`                              | Windows, limits, source notice and bounded Overpass query.                                             |
+| `lib/access/community-infrastructure/normalise.ts`                           | Identity, categories, source dates, claims and GAIS projection.                                        |
+| `lib/access/community-infrastructure/service.ts`                             | Query validation and immutable snapshot filtering.                                                     |
+| `lib/access/community-infrastructure/atlas-types.ts`                         | Statistical-geography and source contract.                                                             |
+| `lib/access/community-infrastructure/atlas-source.ts`                        | Reviewed ABS source metadata; no raw polygon import.                                                   |
+| `lib/access/community-infrastructure/atlas-associations.ts`                  | Sidecar contract and guarded attachment to a new prepared snapshot; original facilities are preserved. |
+| `data/community-infrastructure/atlas-associations.json`                      | Derived ABS associations anchored to the unchanged source snapshot and per-area evidence.              |
+| `lib/access/community-infrastructure/atlas-geometry.ts`                      | Maintainer-only ABS receipt validation and point matching.                                             |
+| `lib/access/community-infrastructure/boundary-geometry.ts`                   | Shared polygon, coordinate and edge operations for both independent geography sources.                 |
+| `lib/access/community-infrastructure/atlas-context.ts`                       | Runtime whole-window statistical context from precomputed associations.                                |
+| `scripts/refresh-community-infrastructure.ts`                                | Manual import and atomic snapshot replacement.                                                         |
+| `components/accessibility-map/community/CommunityInfrastructureExplorer.tsx` | Filters, list, states, evidence cards and export.                                                      |
+| `components/accessibility-map/community/CommunityInfrastructureMap.tsx`      | Optional Leaflet renderer and tile failure handling.                                                   |
+| `components/accessibility-map/community/CommunityAtlasInformation.tsx`       | Collapsed regional panel and feature statistical-evidence disclosure.                                  |
+| `components/accessibility-map/community/presentation.ts`                     | Labels, dates and safe attribution text.                                                               |
 
 From the repository root, refresh all configured windows manually:
 
@@ -188,13 +216,25 @@ A single area identifier can replace `all`. The Node import form avoids the stan
 
 For an already downloaded raw response, the script also accepts `--from-file AREA FILE --retrieved-at ISO_TIMESTAMP`. This mode requires one supported area, a bounded raw JSON file and the recorded receipt timestamp from that original retrieval. It runs the same normalizer and atomic replacement logic; it does not grant authority to relabel an old source as freshly retrieved. The reviewed three-window snapshot was populated through this mode after fixed bounded Overpass responses were downloaded separately.
 
+To regenerate the separate ABS association artifact from the pinned local sources while leaving `osm-snapshot.json` byte for byte unchanged, run:
+
+```bash
+node --import tsx scripts/refresh-community-infrastructure.ts --atlas-sidecar
+```
+
+This local-only command validates source inputs, derives associations for loaded records and atomically replaces `atlas-associations.json`. It records the source snapshot and area anchors used, together with record identity, coordinate and source-time guards. It makes no upstream request and does not refresh OSM source dates. A failed derivation preserves the previous artifact and source snapshot.
+
+The existing `--relink-geographies` option remains a separate full-snapshot operation: it recomputes both council and ABS associations locally and replaces the generated snapshot, updating its generation time. Normal OSM refresh and `--from-file` first materialize compatible sidecar associations into the working snapshot before updating its global generation time. A one-area refresh therefore retains compatible context for untouched areas while recomputing associations for the refreshed area; incompatible sidecar context is not carried forward. Those embedded associations take precedence over the old sidecar, whose snapshot-generation anchor no longer matches. Boundary release updates require separate source/rights review; none of these options silently downloads a new boundary release. Review source integrity, guard compatibility and the resulting diff before publication.
+
 Run the focused tests:
 
 ```bash
-corepack pnpm exec vitest run tests/community-infrastructure.test.ts tests/community-infrastructure-api.test.ts tests/community-infrastructure-councils.test.ts tests/community-infrastructure-ui.test.tsx tests/community-infrastructure-map.test.tsx tests/map-geojson.test.ts
+corepack pnpm exec vitest run tests/community-infrastructure.test.ts tests/community-infrastructure-api.test.ts tests/community-infrastructure-councils.test.ts tests/community-infrastructure-atlas.test.ts tests/community-infrastructure-atlas-context.test.ts tests/community-infrastructure-atlas-associations.test.ts tests/community-infrastructure-ui.test.tsx tests/community-infrastructure-map.test.tsx tests/map-geojson.test.ts
 ```
 
-The combined implementation review recorded 101 passing focused tests: 31 normalization/source-semantics, 35 API/snapshot/linkage, 17 boundary geometry/provenance, 13 interface, three real-Leaflet marker-interaction and two shared map-GeoJSON tests. The full TypeScript check passed with a 6,144 MB Node heap limit. Hosted review exposed missing Enter/Space activation on custom markers; the real-renderer tests reproduce that failure and verify explicit keyboard activation, default prevention, repeat handling, labels, mouse behaviour and cleanup. The pull request records deployment and browser evidence for its exact commit. Local tests and browser checks do not establish a production release or complete assistive-technology assessment.
+The preceding implementation review at commit `d280120825d2439acb1ee4f09247995fc8fb7df4` recorded 101 passing focused tests: 31 normalization/source-semantics, 35 API/snapshot/linkage, 17 boundary geometry/provenance, 13 interface, three real-Leaflet marker-interaction and two shared map-GeoJSON tests. Its full TypeScript check passed with a 6,144 MB Node heap limit, and all ten returned PR workflows subsequently completed successfully. That historical count does not include the new atlas tests. Hosted review exposed missing Enter/Space activation on custom markers; real-renderer tests reproduce that failure and verify explicit keyboard activation, default prevention, repeat handling, labels, mouse behaviour and cleanup. The pull request records current test, deployment and browser results for its exact commit. Local tests and browser checks do not establish a production release or complete assistive-technology assessment.
+
+The new dedicated browser coverage is in `tests/a11y/community-infrastructure.spec.ts`, registered in `playwright.config.ts`. It exercises the real snapshot API, regional/council disclosures, 320px reflow, keyboard map/list interaction and automated axe scenarios. Run it with the repository's configured Playwright environment and record the tested head and result; a test's presence alone is not evidence that it passed.
 
 Review data diffs, attribution, category semantics, source timestamps and test output before publishing a refreshed snapshot. The importer bounds source bytes/elements, rejects partial/capped/error responses, refuses unexplained empty refreshes and replaces the snapshot atomically only after the selected refresh succeeds. No automatic upstream OSM contribution occurs.
 
@@ -215,18 +255,22 @@ The supplied NHVR planner reference is assessed in the [routing integration brie
 
 The [built-environment evidence brief](community-infrastructure-built-environment.md) checks the supplied architectural article against official Australian sources and proposes scoped measurement evidence without an automatic compliance result. The [PubMed and JSTOR research brief](community-infrastructure-research.md) distinguishes participant research, interpretive scholarship and design inferences; software tests do not establish participant outcomes. The [ABS context brief](community-infrastructure-abs-context.md) assesses the supplied API description for future area-level context, with explicit geographic and measure boundaries. The [healthcare public-data brief](community-infrastructure-healthcare.md) records the inspected US catalog limits and Australian facility-identity candidates; a healthcare listing does not establish physical access.
 
-The [local-government data atlas brief](community-infrastructure-data-atlas.md) connects this layer to verified Digital Atlas of Australia and ABS Data by Region sources for future national boundary discovery and area-level context. It keeps current administrative boundaries, statistical LGA vintages, observation years and facility evidence distinct. No atlas population values or national facility coverage are added by this source assessment.
+The [local-government data atlas brief](community-infrastructure-data-atlas.md) documents the implemented independent ABS LGA 2021 point association and regional links, plus Digital Atlas and ALGA source discovery. It keeps current administrative boundaries, statistical LGA vintages, observation years and facility evidence distinct. Population values, national facility coverage and demographic observations remain outside this implementation.
 
 ## Failure recovery, rollback and next gates
 
-| Condition                                       | Behaviour or required response                                                                                                            |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Source refresh fails or is incomplete           | Preserve the previous snapshot; investigate and retry manually.                                                                           |
-| Public query is invalid                         | Return bounded noncacheable error without source calls.                                                                                   |
-| User changes filters while a request is pending | Cancel/ignore the superseded response.                                                                                                    |
-| Map or tiles fail                               | Retain list access and show a status message.                                                                                             |
-| Incorrect source claim reported                 | Human review of source and snapshot; do not silently upgrade or erase evidence.                                                           |
-| Regression after release                        | Restore the prior reviewed code/snapshot through the normal deployment workflow; no database migration rollback is needed for this slice. |
+| Condition                                            | Behaviour or required response                                                                                                            |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Source refresh fails or is incomplete                | Preserve the previous snapshot; investigate and retry manually.                                                                           |
+| Pinned NSW or ABS geography/receipt fails validation | Stop import or relink before writing; preserve the prior snapshot and review the exact source bytes and receipt.                          |
+| Statistical association is absent or incompatible    | Retain facility discovery and expose explicit not-joined/unavailable context; do not infer an ABS code from council identity.             |
+| Public query is invalid                              | Return bounded noncacheable error without source calls.                                                                                   |
+| User changes filters while a request is pending      | Cancel/ignore the superseded response.                                                                                                    |
+| Map or tiles fail                                    | Retain list access and show a status message.                                                                                             |
+| Incorrect source claim reported                      | Human review of source and snapshot; do not silently upgrade or erase evidence.                                                           |
+| Regression after release                             | Restore the prior reviewed code/snapshot through the normal deployment workflow; no database migration rollback is needed for this slice. |
+
+Restore matching code, geometry source/receipt versions and the appropriate snapshot/sidecar pair together. The packaged source snapshot is unchanged by this sidecar addition; rejecting incompatible derivative contents leaves source facility discovery available without a fabricated statistical match. Removing the sidecar file also requires reverting its code import through the reviewed rollback. An older derivative must not be reapplied to a different source snapshot when its guards fail. Geography retrieval, sidecar snapshot anchors and full-snapshot relink dates never become facility inspection dates. No participant records are needed for this recovery path.
 
 Proposed owners are the Access engineering lead for contract/imports, a data steward for source releases/licensing, the frontend maintainer for map/list parity, and participant reviewers for usability. These roles require assignment before expansion.
 

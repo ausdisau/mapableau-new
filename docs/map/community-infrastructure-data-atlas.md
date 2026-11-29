@@ -1,14 +1,16 @@
-# Australian local-government data atlas references
+# Australian local-government data atlas
 
-**Review date:** 28 November 2026, Australia/Sydney.
+**Review date:** 29 November 2026, Australia/Sydney.
 
-**Status:** Verified source documentation; proposed context integration. No additional dataset, demographic join or live atlas connection was implemented.
+**Status:** Implemented, not independently verified in production. The bounded ABS LGA 2021 geography adapter, API context and regional lookup interface are implemented. Statistical observations and demographic values remain unimported.
 
 ## Interpretation and current state
 
 The phrase “Local Government Australia Data Atlas” does not identify a unique product in the official sources checked. It may refer to a national atlas, ABS regional statistics or local-government boundary information. The candidates below are verified services; none is presented as a confirmed match for that exact title.
 
-MapAble already has source-reported facility points, a reviewed NSW council-boundary snapshot and official council references. An atlas can help participants and council planners investigate area context, compare information gaps and locate additional authoritative sources. It cannot establish whether a particular participant can use a facility or whether a council owns it. The existing [council linkage](community-infrastructure-councils.md) remains the implementation baseline.
+MapAble has source-reported facility points, a reviewed NSW council-boundary snapshot and official council references. This slice adds an independent point association to **ABS LGA 2021 statistical geography**. Participants and council planners can open the matching ABS regional page while keeping the geography's vintage, source and limits visible. The existing [council linkage](community-infrastructure-councils.md) remains separate: a statistical area does not establish current council jurisdiction, facility ownership or whether a participant can use a facility.
+
+The implemented coverage is the existing three study windows. It does not add a national facility inventory, a demographic map, a current-to-2021 council correspondence or a live Digital Atlas API dependency.
 
 ## Focused source register
 
@@ -19,7 +21,9 @@ MapAble already has source-reported facility points, a reviewed NSW council-boun
 | [ALGA Council Maps & Boundaries](https://alga.com.au/about/local-government/council-maps-and-boundaries/) | The Australian Local Government Association's readable page directs users to state/territory council-boundary resources.                                                                                                                                                                                                                                                | Useful discovery/reference page. No national accessibility-asset API, complete downloadable atlas or bulk reuse licence was established here. Do not invent an “ALGA Data Atlas” endpoint.                                                                                                                                                |
 | [NSW Spatial Collaboration Portal](https://portal.spatial.nsw.gov.au/client/browse)                       | [Spatial Services documentation](https://www.spatial.nsw.gov.au/products_and_services/web_services) describes its delivery of foundation data and other shared services. Direct portal retrieval returned a page shell; its indexed notice says Clip and Ship is unavailable while other exports/APIs remain available.                                                 | The existing MapAble [LGA layer](https://portal.spatial.nsw.gov.au/server/rest/services/NSW_Administrative_Boundaries_Theme_multiCRS/FeatureServer/8) is one specifically inspected service. It does not establish the availability or rights of every portal item.                                                                       |
 
-No account access, upload or government-only analysis capability was used. “Readable documentation” does not mean a live layer was fetched or that an interactive map was tested.
+The implemented geometry source is the separate [ABS ASGS Edition 3 LGA 2021 layer 0](https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer/0). A bounded query returned six complete intersecting polygons, exact 2021 codes and names, with an independent count query returning six. Its [service metadata](https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer) states CC BY 4.0 unless otherwise noted; the exact query, bytes, attribution and checksums are preserved in the source extract and receipt.
+
+No government-only analysis account, account upload or participant data was used. Documentation discovery, a retrieved geography layer and a successfully deployed feature are different evidence states; deployment verification belongs to the tested commit's change report.
 
 ## Publication date is not geography vintage
 
@@ -27,20 +31,56 @@ ABS Data by region retains the **2011–25** reference-period title and an initi
 
 The separate [ASGS Edition 4 LGA page](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-4-july-2026-june-2031/non-abs-structures/local-government-areas), released **14 October 2026**, describes annually updated Mesh Block approximations for statistical use. ABS explicitly distinguishes these from official local-government boundaries. Publishing Edition 4 does not change the geography underpinning the inspected Data by region series.
 
-| MapAble object                 | Geography/date meaning                                                     | Join decision                                                                                       |
-| ------------------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Community study window         | Fixed town-centre rectangle                                                | Not an LGA; do not assign a whole-LGA denominator to its incomplete facility inventory.             |
-| Current council association    | Display point matched to the NSW source extract retrieved 28 November 2026 | Retain jurisdiction evidence and its date. This is not an ABS statistical-code crosswalk.           |
-| Data by region LGA observation | Selected statistical measure on LGA 2021 geography                         | Use verified 2021 codes and matching geography; retain the observation period separately.           |
-| ASGS Edition 4 geography       | Later statistical boundary edition                                         | Use only for a dataset explicitly referring to that edition, or a reviewed correspondence analysis. |
+| MapAble object                      | Geography/date meaning                                                                           | Join decision                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Community study window              | Fixed town-centre rectangle                                                                      | Not an LGA; do not assign a whole-LGA denominator to its incomplete facility inventory.             |
+| Current council association         | Display point matched to the NSW source extract retrieved 28 November 2026                       | Retain jurisdiction evidence and its date. This is not an ABS statistical-code crosswalk.           |
+| Implemented statistical association | The same display point independently matched to ABS LGA 2021 polygons retrieved 29 November 2026 | Retain the exact source code and vintage; do not derive either from the council association.        |
+| Data by region LGA observation      | Selected statistical measure on LGA 2021 geography                                               | Use verified 2021 codes and matching geography; retain the observation period separately.           |
+| ASGS Edition 4 geography            | Later statistical boundary edition                                                               | Use only for a dataset explicitly referring to that edition, or a reviewed correspondence analysis. |
 
-Never join these layers solely by council name or by padding/prefixing the NSW source's `abscode`. A correspondence requires its own documented method, limitations and evidence. No correspondence or population allocation was performed in this change.
+Never join these layers solely by council name or by padding/prefixing the NSW source's `abscode`. Each display point is matched independently to each geometry source. No polygon correspondence, population allocation or current-versus-2021 crosswalk is performed in this change.
 
-## Proposed architecture and acceptance gates
+## Implemented architecture and data contract
 
-Keep statistical context separate from the GAIS facility evidence contract. A future context record should retain publisher, dataset/layer ID, version, exact query, geography type/code/edition, observation period, measure/unit, denominator, flags, source retrieval time and licence. If Digital Atlas exposes an ABS series already represented through the ABS Data API, reconcile it to that source identity rather than treating the two portals as independent corroboration.
+The maintainer importer reads `abs-lga-2021-boundaries.geojson` and `abs-lga-2021-boundaries-receipt.json` from `data/community-infrastructure/`. The exact extract is **687,415 bytes**, six features, SHA-256 `b196d698cf3e15f0ba4b523b2901db3993a275df920710e8aa5e84dde9c520f2`. It was retrieved at `2026-11-29T03:17:01.705475+00:00` (**14:17:01 AEDT on 29 November 2026**). The fixed source envelope is `[150.675, -33.835, 151.025, -33.735]` in longitude/latitude. The server supplied EPSG:4326 output from EPSG:3857; no local clipping or simplification was applied.
 
-Before adding a context view, the analyst and geospatial maintainer should:
+`atlas-geometry.ts` validates the source/receipt, query scope, byte count and hash, count response, geography vintage, identities, coordinate structure and vertex budget before matching. It uses the shared polygon operations in `boundary-geometry.ts`; holes, multipart polygons and winding are handled consistently with the council matcher. Edge touches or multiple candidates are `ambiguous`; no candidate is `unmatched`. The `1e-10` degree numerical tolerance is not a GPS-accuracy buffer. A representative OSM area centre retains its approximate status and does not become an entrance or describe the whole site's extent.
+
+| API field                                 | Meaning                                                                                                                                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `properties.statisticalGeography`         | Independent `display_point_in_polygon` association; includes `status`, display `coordinate`, candidate `matches`, `geographyType: LGA`, `geographyVintage: 2021`, source ID and boundary retrieval time. |
+| `statisticalGeography.matches[]`          | Exact ABS `code`, `name`, source object ID and `dataByRegionUrl`; these identities are not MapAble council registry IDs.                                                                                 |
+| `meta.atlasContext.mode`                  | `independent_statistical_boundary_match`.                                                                                                                                                                |
+| `meta.atlasContext.countsScope`           | `whole_study_window_before_filters`; area counts and ambiguous/unmatched/not-joined totals cover the selected window before all result filters and pagination.                                           |
+| `meta.atlasContext.statisticalAreas`      | Definite area matches with source identities, ABS region links and counts of category projections. They are not complete LGA inventories or council-owned asset counts.                                  |
+| `meta.atlasContext.boundarySource`        | Reviewed source metadata with vintage, retrieval time, publisher, attribution and CC BY 4.0 licence.                                                                                                     |
+| `meta.atlasContext.demographicDataStatus` | `not_imported`; no population value, prevalence estimate or demand score is computed.                                                                                                                    |
+
+The independent derivation produced the following matches, now carried in the separate `atlas-associations.json` artifact:
+
+| Study window | ABS LGA 2021 match  | Category projections |
+| ------------ | ------------------- | -------------------: |
+| Parramatta   | Parramatta, `16260` |                  157 |
+| Parramatta   | Cumberland, `12380` |                    8 |
+| Penrith      | Penrith, `16350`    |                  300 |
+| Blacktown    | Blacktown, `10750`  |                   98 |
+
+All 563 projections have a single interior statistical match in this extract; none is ambiguous or unmatched. The published `osm-snapshot.json` remains byte for byte unchanged, including its OSM attributes, source IDs, per-area retrieval/base timestamps, council associations and generation time. The separate derivative carries the ABS associations and an exact `sourceSnapshotGeneratedAt` anchor to the existing source artifact. It has no separate derivation timestamp and does not establish a new source retrieval or inspection. Agreement of these sample point counts with the NSW association does not prove that the two polygon systems are identical.
+
+At module load, `applyAtlasAssociations` in `atlas-associations.ts` checks exact snapshot-generation/source/vintage anchors. An area's retrieval timestamp, OSM base timestamp, input count, feature count and complete identity keyset must agree before that area's derivative can be used. Individual attachment also checks display coordinates, matching feature/property IDs and area identity, the feature's `source.retrievedAt` against its area's retrieval time, and nested association provenance. Incompatible or missing derivative records leave a missing statistical association unjoined; they never change facility fields or fabricate an ABS code. Any existing own `statisticalGeography` property is preserved, including incompatible embedded data; the sidecar cannot overwrite it or act as a fallback. The context layer still rejects incompatible evidence from definite counts. The public response still uses `properties.statisticalGeography` and `meta.atlasContext`; the sidecar is a storage and compatibility boundary, not another public evidence class. The checked-in sidecar must remain valid JSON while imported by the service; deleting the file or supplying unparsable JSON is a build/input failure, not this record-level fallback.
+
+`atlas-context.ts` excludes missing or incompatible source, vintage, retrieval or coordinate associations from definite counts and reports them as not joined. It does not recover a missing association from a council name. `meta.totalMatched` continues to describe filtered facility results independently of whole-window atlas totals. No additional public query parameter is introduced.
+
+The public bundle attaches compatible sidecar associations to the packaged source snapshot once at module load, alongside small source metadata and the council reference registry. Runtime API requests filter this prepared bundle. They do not load raw polygons, contact ABS or query Digital Atlas. The collapsed **Regional data atlas** panel presents area codes, counts, source dates and ABS region links; individual evidence disclosures retain the statistical association. An ABS link navigates to the external region page. Source `asgs_loci_uri_2021` identifiers remain in the raw extract but are not product navigation links; the [ABS data-service documentation](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/data-services-and-apis) records the linked-data demonstrator's retirement.
+
+The Data by region link uses `lyr=lga&rgn=CODE` and has no pinned release or vintage parameter. It opens the current external ABS service. Check the destination's geography and reference period before using statistics or making comparisons; the local marker association remains explicitly LGA 2021 even if that service later changes.
+
+## Proposed statistical observations and acceptance gates
+
+Keep future statistical observations separate from GAIS facility evidence and the implemented geographic association. An observation should retain publisher, dataset/layer ID, version, exact query, geography type/code/edition, observation period, measure/unit, denominator, flags, source retrieval time and licence. If Digital Atlas exposes an ABS series already represented through the ABS Data API, reconcile it to that source identity rather than treating the two portals as independent corroboration.
+
+Before importing demographic or other regional observations, the analyst and data steward should:
 
 1. Choose the specific planning question and measure, then inspect its metadata, codes and bounded response. Preserve missing, suppressed and not-stated values.
 2. Verify matching geography and infrastructure coverage. Where a correspondence is necessary, have its assumptions and effect on the result reviewed.
@@ -51,8 +91,24 @@ The [ABS context brief](community-infrastructure-abs-context.md) supplies the ex
 
 ## Privacy, accessibility, tests and recovery
 
-Use public aggregate context. No personal health record, participant address or travel history is needed; participant research retains its own consent requirements. Do not infer personal need from the area where someone lives. Offer an equivalent keyboard/screen-reader table with clear periods, units and unknown values alongside any map; do not communicate uncertainty only through colour.
+The feature uses public geometry and source-reported facilities. No personal health record, participant address, GPS request or travel history is needed; participant research retains its own consent requirements and chosen communication support. Do not infer personal need from the area where someone lives. All context is available as labelled text and native disclosures without opening the map; uncertainty is not communicated only through colour.
+
+WCAG 2.2 AA is the acceptance target. Release review includes keyboard navigation, 320px reflow, text enlargement, screen-reader announcements and switch/AAC use. `tests/a11y/community-infrastructure.spec.ts` adds actual-route reflow, keyboard, disclosure and automated axe coverage; executed results belong to the tested commit's report. The original green repository accessibility run did not visit this new route. Automated checks do not establish conformance or participant usability, and screen-reader/switch/AAC checks need their own evidence.
+
+`tests/community-infrastructure-atlas.test.ts` covers provenance, identity, geography and polygon edge cases. `tests/community-infrastructure-atlas-context.test.ts` covers full-window count scope, absent/incompatible associations, export provenance and separation from facility evidence. `tests/community-infrastructure-atlas-associations.test.ts` covers independent recomputation of the shipped sidecar, snapshot/area anchor changes, record identity, coordinate/source-time mismatch, embedded-association precedence and preservation of original source objects. Final CI and browser execution evidence remain pending for the resulting revision.
+
+The local derivative command creates or replaces only the ABS sidecar, without refreshing or rewriting OSM:
+
+```bash
+node --import tsx scripts/refresh-community-infrastructure.ts --atlas-sidecar
+```
+
+The command validates pinned source inputs and writes `atlas-associations.json` atomically. It records `sourceSnapshotGeneratedAt` and area anchors together with record-level identity, coordinate and source-time guards. This anchors the existing source artifact; no new derivation timestamp or facility observation date is supplied. The existing `--relink-geographies` option remains a local full-snapshot operation that recomputes both associations and updates snapshot generation time. Normal OSM refresh and `--from-file` import first materialize compatible sidecar associations before changing that global time. This retains compatible statistical context for untouched areas during a one-area refresh and embeds recomputed context for the selected area. The embedded associations take precedence over the old sidecar; incompatible prior context is not carried forward. No option silently downloads new boundary releases. See the [dataset README](../../data/community-infrastructure/README.md) for the source and refresh procedure.
 
 Future deterministic tests should reject mismatched geography editions, duplicate identities, unsupported units and absent denominators; preserve source flags; and distinguish a failed response from zero. Security controls should bound queries and validate responses before publication. Keep a source/query audit trail and make any modelled allocation explicit.
 
-A new atlas adapter must fail independently of facility discovery. On failure, retain the last reviewed, dated context with a stale label or show context unavailable. Rollback removes the derived context without modifying OSM evidence or council associations. The present change adds only documentation and a related-doc link; strict technical validation checks its structure, not a live integration or statistical result.
+Malformed, incomplete, differently scoped or mismatched source input fails before replacing the selected output. A failed sidecar derivation preserves the previous derivative and source snapshot; a failed full refresh or relink preserves the previous snapshot. Public requests remain available from packaged data independently of source-service outages. Guard failures leave statistical context unjoined while preserving source facilities. Keep original retrieval dates visible: a sidecar snapshot anchor or full-snapshot relink time does not make OSM records fresh.
+
+Rollback restores compatible reviewed code, source/receipt versions and the appropriate snapshot/sidecar pair through the normal deployment workflow; no database migration is involved. Rejecting incompatible derivative contents leaves the unchanged source facilities available, without fabricated statistical matches. Removing the sidecar file requires reverting its code import as part of that rollback. A derivative from a different snapshot must not bypass its compatibility guards. Retaining only a partial source/receipt update is not a valid rollback. Strict MapAble technical validation checks document structure, not statistical correctness, live deployment or accessibility conformance.
+
+The Access engineering maintainer owns the adapter and rollback; the data steward owns source releases and rights review; participant reviewers assess whether geography distinctions and source links are usable. These roles require named assignment before expansion. The next data decision is an explicitly defined measure on matching geography, with independently inspected observations; no demographic import is implied by this implemented geography layer.
