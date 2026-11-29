@@ -91,11 +91,13 @@ export type BookingStatus =
   | "draft"
   | "requested"
   | "awaiting_provider_acceptance"
+  | "awaiting_source_confirmation"
   | "confirmed"
   | "in_progress"
   | "completed"
   | "cancelled"
-  | "disputed";
+  | "disputed"
+  | "interrupted";
 
 export type AuditAction =
   | "user.created"

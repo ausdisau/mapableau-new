@@ -3,6 +3,7 @@
 import Link from "next/link";
 import React, { FormEvent, useState } from "react";
 
+import { OpeningDiscoveryPanel } from "@/components/openings/OpeningDiscoveryPanel";
 import { Button } from "@/components/ui/button";
 
 type Provider = {
@@ -20,8 +21,10 @@ type Provider = {
 
 export function ParticipantProviderDiscovery({
   initialProviders,
+  openingsEnabled = false,
 }: {
   initialProviders: Provider[];
+  openingsEnabled?: boolean;
 }) {
   const [providers, setProviders] = useState(initialProviders);
   const [serviceType, setServiceType] = useState("");
@@ -179,6 +182,7 @@ export function ParticipantProviderDiscovery({
       >
         Use the standard provider finder
       </Link>
+      {openingsEnabled ? <OpeningDiscoveryPanel /> : null}
     </section>
   );
 }
