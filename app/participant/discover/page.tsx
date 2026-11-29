@@ -1,6 +1,7 @@
 import { ParticipantProviderDiscovery } from "@/components/marketplace/ParticipantProviderDiscovery";
 import { requireAuth } from "@/lib/auth/guards";
 import { participantMarketplaceConfig } from "@/lib/config/participant-marketplace";
+import { serviceOpeningsConfig } from "@/lib/config/service-openings";
 import { discoverProviders } from "@/lib/marketplace/participant-marketplace-service";
 
 export const metadata = { title: "Find providers | MapAble" };
@@ -11,5 +12,10 @@ export default async function ParticipantDiscoverPage() {
     participantMarketplaceConfig.enabled
       ? await discoverProviders({ participantId: participant.id })
       : [];
-  return <ParticipantProviderDiscovery initialProviders={providers} />;
+  return (
+    <ParticipantProviderDiscovery
+      initialProviders={providers}
+      openingsEnabled={serviceOpeningsConfig.enabled}
+    />
+  );
 }
