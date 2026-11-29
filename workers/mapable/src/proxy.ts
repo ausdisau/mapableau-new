@@ -73,6 +73,74 @@ export function buildOriginTargetUrl(
 }
 
 /**
+ * Browser Origin/Referer use the Worker hostname; Vercel same-origin checks
+ * compare against request.url (the upstream host). Translate when the browser
+ * origin matches the public Worker URL.
+ */
+export function translateBrowserOriginHeaders(
+  headers: Headers,
+  publicRequestUrl: string,
+  upstreamOriginBase: string,
+): void {
+  let publicOrigin: string;
+  let upstreamOrigin: string;
+  try {
+    publicOrigin = new URL(publicRequestUrl).origin;
+    upstreamOrigin = new URL(upstreamOriginBase).origin;
+  } catch {
+    return;
+  }
+
+  const originHeader = headers.get("origin");
+  if (originHeader) {
+    try {
+      if (new URL(originHeader).origin === publicOrigin) {
+        headers.set("origin", upstreamOrigin);
+      }
+    } catch {
+      // leave invalid Origin untouched
+    }
+  }
+
+  const referer = headers.get("referer");
+  if (referer) {
+    try {
+      const ref = new URL(referer);
+      if (ref.origin === publicOrigin) {
+        const upstream = new URL(upstreamOriginBase);
+        ref.protocol = upstream.protocol;
+        ref.host = upstream.host;
+        headers.set("referer", ref.toString());
+      }
+    } catch {
+      // leave invalid Referer untouched
+    }
+  }
+}
+
+/**
+ * Rewrite absolute Location headers that point at the upstream origin back to
+ * the public Worker hostname so sessions stay on the edge host.
+ */
+export function rewriteUpstreamLocation(
+  location: string,
+  upstreamOriginBase: string,
+  publicRequestUrl: string,
+): string {
+  try {
+    const upstream = new URL(upstreamOriginBase);
+    const pub = new URL(publicRequestUrl);
+    const loc = new URL(location, upstreamOriginBase);
+    if (loc.host !== upstream.host) return location;
+    loc.protocol = pub.protocol;
+    loc.host = pub.host;
+    return loc.toString();
+  } catch {
+    return location;
+  }
+}
+
+/**
  * Build the upstream Request for the Vercel (or other) origin.
  * Pure aside from Request construction — unit-tested without a Worker runtime.
  * Returns null when the path would escape the configured origin host.
@@ -97,6 +165,8 @@ export function buildOriginRequest(
     "x-forwarded-proto",
     incoming.protocol.replace(":", "") || "https",
   );
+
+  translateBrowserOriginHeaders(headers, request.url, originBase);
 
   const clientIp = readClientIp(request.headers);
   if (clientIp) {
@@ -131,6 +201,8 @@ export function buildOriginRequest(
 
 export function annotateOriginResponse(
   response: Response,
+  publicRequestUrl: string,
+  upstreamOriginBase: string,
   cf?: ProxyCfProperties,
 ): Response {
   const headers = stripHopByHopHeaders(response.headers);
@@ -138,6 +210,15 @@ export function annotateOriginResponse(
   if (cf?.colo) {
     headers.set(MAPABLE_EDGE_COLO_HEADER, cf.colo);
   }
+
+  const location = headers.get("location");
+  if (location) {
+    headers.set(
+      "location",
+      rewriteUpstreamLocation(location, upstreamOriginBase, publicRequestUrl),
+    );
+  }
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -156,7 +237,7 @@ export async function proxyToOrigin(
       {
         status: "misconfigured",
         error: "ORIGIN_URL is not set on Worker mapable",
-        hint: "Set ORIGIN_URL to the Vercel deployment origin (HTTPS).",
+        hint: "Set ORIGIN_URL to a Vercel hostname that is NOT routed to this Worker (e.g. *.vercel.app).",
       },
       { status: 503, headers: { "cache-control": "no-store" } },
     );
@@ -167,6 +248,7 @@ export async function proxyToOrigin(
       {
         status: "loop_guard",
         error: "ORIGIN_URL hostname matches this Worker host",
+        hint: "Point ORIGIN_URL at a Vercel-only hostname (*.vercel.app), not a host routed to this Worker.",
       },
       { status: 508, headers: { "cache-control": "no-store" } },
     );
@@ -189,5 +271,5 @@ export async function proxyToOrigin(
   }
 
   const response = await fetch(upstream);
-  return annotateOriginResponse(response, cf);
+  return annotateOriginResponse(response, request.url, originBase, cf);
 }

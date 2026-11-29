@@ -56,9 +56,11 @@ Worker ID: `2c18bddb849d4ac392baba90a8fadcda` (script name `mapable`).
 2. **Build command:** `npm ci` (or `npm install`)
 3. **Deploy command:** `npx wrangler deploy` (or `npx wrangler versions upload` if using versions)
 4. **Variables / secrets** (dashboard; `keep_vars = true` preserves them on deploy):
-   - `ORIGIN_URL` = Vercel origin HTTPS URL, for example:
-     - Preview / interop: `https://mapableau-new-mapableau.vercel.app`
-     - Production apex (only after §A Production env is healthy): `https://mapable.com.au`
+   - `ORIGIN_URL` = a **Vercel-only** HTTPS hostname that is **not** routed to this
+     Worker (loop guard returns 508 if hosts match). Prefer:
+     - `https://mapableau-new-mapableau.vercel.app`
+     - or a production `.vercel.app` alias
+     - **Do not** set `ORIGIN_URL` to apex/`edge` hostname once that host is on the Worker
    - `MAPABLE_EDGE_PROXY_SECRET` = shared secret (same value on Vercel) so origin
      rate limits can trust Worker-stamped client IPs
 
@@ -75,11 +77,14 @@ Until Builds is retargeted, GitHub may still show **Workers Builds: mapable** as
 ## Cutover posture (safe default)
 
 1. Deploy Worker on `*.workers.dev` (or `edge.<domain>`).
-2. Leave apex on Vercel.
-3. Verify `/_edge/health` and proxied `/api/health/edge` (`viaCloudflareEdge: true`).
-4. Only then consider a Cloudflare Route on selected hostnames.
+2. Leave apex on Vercel; keep `ORIGIN_URL` on a `*.vercel.app` host forever as the fetch target.
+3. Verify `/_edge/health` and proxied `/api/health/edge` (`viaCloudflareEdge: true` with secret set).
+4. Only then consider a Cloudflare Route on selected public hostnames — still leave
+   `ORIGIN_URL` pointing at the Vercel-only hostname (never the Worker route).
 
 Do not point apex at the Worker until Production Vercel env and origin smoke are green.
+The Worker translates browser `Origin`/`Referer` to the upstream host and rewrites
+upstream `Location` headers back to the public Worker host.
 
 ## Out of scope
 

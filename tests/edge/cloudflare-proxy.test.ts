@@ -16,6 +16,7 @@ import {
   buildOriginRequest,
   buildOriginTargetUrl,
   normalizeOriginUrl,
+  rewriteUpstreamLocation,
   wouldProxyToSelf,
 } from "../../workers/mapable/src/proxy";
 
@@ -77,15 +78,18 @@ describe("workers/mapable proxy helpers", () => {
     const incoming = new Request(
       "https://mapable.example.workers.dev/api/health/edge?x=1",
       {
-        method: "GET",
+        method: "POST",
         headers: {
           "cf-connecting-ip": "203.0.113.50",
           cookie: "session=abc",
           connection: "keep-alive",
+          origin: "https://mapable.example.workers.dev",
+          referer: "https://mapable.example.workers.dev/providers",
           "x-mapable-edge": "spoofed",
           "x-mapable-client-ip": "1.2.3.4",
           "x-mapable-edge-auth": "attacker",
         },
+        body: "{}",
       },
     );
 
@@ -111,6 +115,12 @@ describe("workers/mapable proxy helpers", () => {
     expect(upstream.headers.get("x-forwarded-host")).toBe(
       "mapable.example.workers.dev",
     );
+    expect(upstream.headers.get("origin")).toBe(
+      "https://mapableau-new-mapableau.vercel.app",
+    );
+    expect(upstream.headers.get("referer")).toBe(
+      "https://mapableau-new-mapableau.vercel.app/providers",
+    );
     expect(upstream.headers.get(MAPABLE_EDGE_HEADER)).toBe(MAPABLE_EDGE_VALUE);
     expect(upstream.headers.get(MAPABLE_EDGE_COLO_HEADER)).toBe("SYD");
     expect(upstream.headers.get(MAPABLE_CLIENT_IP_HEADER)).toBe("203.0.113.50");
@@ -120,6 +130,23 @@ describe("workers/mapable proxy helpers", () => {
     expect(upstream.headers.get("x-forwarded-for")).toBe("203.0.113.50");
     expect(upstream.headers.get("cookie")).toBe("session=abc");
     expect(upstream.headers.get("connection")).toBeNull();
+  });
+
+  it("rewrites upstream Location headers back to the Worker host", () => {
+    expect(
+      rewriteUpstreamLocation(
+        "https://mapableau-new-mapableau.vercel.app/login",
+        "https://mapableau-new-mapableau.vercel.app",
+        "https://mapable.example.workers.dev/pilot",
+      ),
+    ).toBe("https://mapable.example.workers.dev/login");
+    expect(
+      rewriteUpstreamLocation(
+        "https://evil.example/phish",
+        "https://mapableau-new-mapableau.vercel.app",
+        "https://mapable.example.workers.dev/pilot",
+      ),
+    ).toBe("https://evil.example/phish");
   });
 
   it("reads client IP from CF-Connecting-IP", () => {
