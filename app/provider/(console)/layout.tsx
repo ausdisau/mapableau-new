@@ -1,6 +1,7 @@
 import { PortalNav } from "@/components/core/PortalNav";
 import { AuthenticatedRoleAppShell } from "@/components/layout/AuthenticatedRoleAppShell";
-import { requireAuth, requirePermission } from "@/lib/auth/guards";
+import { PROVIDER_CONSOLE_PERMISSIONS } from "@/lib/auth/access-intent";
+import { requireAnyPermission, requireAuth } from "@/lib/auth/guards";
 import { PROVIDER_NAV_LINKS } from "@/lib/platform/core-ui/provider-nav";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export default async function ProviderConsoleLayout({
   children: React.ReactNode;
 }) {
   const user = await requireAuth();
-  await requirePermission("care:read:org");
+  await requireAnyPermission(...PROVIDER_CONSOLE_PERMISSIONS);
 
   return (
     <AuthenticatedRoleAppShell

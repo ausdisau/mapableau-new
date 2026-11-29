@@ -13,7 +13,7 @@ export default function LoginPage() {
       <CorePageHeader
         eyebrow="MapAble"
         title="Sign in"
-        description="Access your dashboard, care bookings, transport trips, and support tools."
+        description="Choose Participant or Provider access, then open the matching dashboard."
         centered
         className="mb-8 border-0 pb-0"
       />

@@ -57,6 +57,22 @@ export async function requirePermission(
   return user;
 }
 
+/** Pass when any listed permission is granted on primaryRole or any assigned role. */
+export async function requireAnyPermission(
+  ...permissions: Permission[]
+): Promise<CurrentUser> {
+  const user = await requireAuth();
+  const roles =
+    user.roles.length > 0 ? user.roles : ([user.primaryRole] as UserRole[]);
+  const allowed = permissions.some((permission) =>
+    roles.some((role) => hasPermission(role, permission)),
+  );
+  if (!allowed) {
+    redirect("/dashboard");
+  }
+  return user;
+}
+
 export async function requireParticipantOrAdmin(
   participantUserId: string
 ): Promise<CurrentUser> {

@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  accessIntentCompletionPath,
+  loginAccessIntentLabel,
+  parseLoginAccessIntent,
+  resolveAccessIntentRedirect,
+  roleHasProviderConsoleAccess,
+  rolesHaveProviderConsoleAccess,
+} from "@/lib/auth/access-intent";
+
+describe("parseLoginAccessIntent", () => {
+  it("accepts participant and provider", () => {
+    expect(parseLoginAccessIntent("participant")).toBe("participant");
+    expect(parseLoginAccessIntent("provider")).toBe("provider");
+  });
+
+  it("rejects unknown values", () => {
+    expect(parseLoginAccessIntent("admin")).toBeNull();
+    expect(parseLoginAccessIntent("")).toBeNull();
+    expect(parseLoginAccessIntent(null)).toBeNull();
+  });
+});
+
+describe("loginAccessIntentLabel", () => {
+  it("labels intents for the login dropdown", () => {
+    expect(loginAccessIntentLabel("participant")).toBe("Participant");
+    expect(loginAccessIntentLabel("provider")).toBe("Provider");
+  });
+});
+
+describe("provider console capability", () => {
+  it("grants provider_admin and transport_operator", () => {
+    expect(roleHasProviderConsoleAccess("provider_admin")).toBe(true);
+    expect(roleHasProviderConsoleAccess("transport_operator")).toBe(true);
+  });
+
+  it("denies participant and support worker", () => {
+    expect(roleHasProviderConsoleAccess("participant")).toBe(false);
+    expect(roleHasProviderConsoleAccess("support_worker")).toBe(false);
+  });
+
+  it("grants when any assigned role qualifies", () => {
+    expect(
+      rolesHaveProviderConsoleAccess(["participant", "provider_admin"]),
+    ).toBe(true);
+    expect(
+      rolesHaveProviderConsoleAccess(["participant", "family_member"]),
+    ).toBe(false);
+  });
+});
+
+describe("resolveAccessIntentRedirect", () => {
+  it("sends participant intent to dashboard", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "participant",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+  });
+
+  it("blocks participant intent from entering provider or admin shells", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "provider_admin",
+        requestedCallback: "/provider/calendar",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "mapable_admin",
+        requestedCallback: "/admin",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+  });
+
+  it("allows deep participant callbacks under the participant shell", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "participant",
+        requestedCallback: "/dashboard/bookings",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard/bookings" });
+  });
+
+  it("allows provider intent for provider_admin", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "provider",
+        primaryRole: "provider_admin",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/provider" });
+  });
+
+  it("allows provider intent for transport_operator", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "provider",
+        primaryRole: "transport_operator",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/provider" });
+  });
+
+  it("allows provider intent when provider role is secondary", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "provider",
+        primaryRole: "participant",
+        roles: ["participant", "provider_admin"],
+        requestedCallback: "/provider/calendar",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/provider/calendar" });
+  });
+
+  it("denies provider intent for participants without elevating role", () => {
+    const result = resolveAccessIntentRedirect({
+      intent: "provider",
+      primaryRole: "participant",
+      requestedCallback: "/provider",
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.redirectTo).toBe("/dashboard");
+    expect(result.error).toMatch(/not registered as a provider/i);
+  });
+
+  it("rejects off-site callback URLs", () => {
+    expect(
+      resolveAccessIntentRedirect({
+        intent: "participant",
+        primaryRole: "participant",
+        requestedCallback: "//evil.example/phish",
+      }),
+    ).toEqual({ allowed: true, redirectTo: "/dashboard" });
+  });
+});
+
+describe("accessIntentCompletionPath", () => {
+  it("builds the OAuth completion URL with intent", () => {
+    expect(accessIntentCompletionPath("provider")).toBe(
+      "/login/access?intent=provider",
+    );
+    expect(
+      accessIntentCompletionPath("participant", "/dashboard/messages"),
+    ).toBe(
+      "/login/access?intent=participant&callbackUrl=%2Fdashboard%2Fmessages",
+    );
+  });
+});
