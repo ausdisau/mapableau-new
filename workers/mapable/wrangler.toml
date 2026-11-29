@@ -1,0 +1,14 @@
+# Worker script name must stay `mapable` — Workers Builds is wired to that Worker.
+name = "mapable"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+# Non-secret defaults only. Set ORIGIN_URL in the Cloudflare dashboard
+# (Workers → mapable → Settings → Variables / Secrets), e.g.
+#   https://mapableau-new-mapableau.vercel.app
+# or the production apex once Production env on Vercel is healthy:
+#   https://mapable.com.au
+# Do not commit production secrets here.
+
+[observability]
+enabled = true

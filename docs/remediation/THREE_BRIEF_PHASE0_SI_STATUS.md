@@ -17,4 +17,4 @@
 
 ## Still external
 
-- Cloudflare **Workers Builds: mapable** failure remains outside this repo patch; track in Cloudflare dashboard.
+- Cloudflare **Workers Builds: mapable**: edge proxy scaffold lives in `workers/mapable` (see [../operations/cloudflare-vercel-interop.md](../operations/cloudflare-vercel-interop.md)). Owner must retarget Builds root / `ORIGIN_URL` in the dashboard; until then the GitHub check may still show skipped noise.

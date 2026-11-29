@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `wrangler dev` (gitignored).
+ORIGIN_URL=https://mapableau-new-mapableau.vercel.app
