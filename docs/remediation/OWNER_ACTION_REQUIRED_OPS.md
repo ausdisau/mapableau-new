@@ -103,14 +103,14 @@ External configuration: `OWNER_ACTION_REQUIRED`.
 
 Scaffold is in-repo (`workers/mapable`). Owner dashboard only:
 
-| Step                                                        | Status                  |
-| ----------------------------------------------------------- | ----------------------- |
-| Builds root directory → `workers/mapable`                   | `OWNER_ACTION_REQUIRED` |
-| Build command → `npm ci` (not root `pnpm run build`)        | `OWNER_ACTION_REQUIRED` |
-| Deploy command → `npx wrangler deploy`                      | `OWNER_ACTION_REQUIRED` |
+| Step                                                                           | Status                  |
+| ------------------------------------------------------------------------------ | ----------------------- |
+| Builds root directory → `workers/mapable`                                      | `OWNER_ACTION_REQUIRED` |
+| Build command → `npm ci` (not root `pnpm run build`)                           | `OWNER_ACTION_REQUIRED` |
+| Deploy command → `npx wrangler deploy`                                         | `OWNER_ACTION_REQUIRED` |
 | Set Worker `ORIGIN_URL` to Vercel-only host (`*.vercel.app`, not Worker route) | `OWNER_ACTION_REQUIRED` |
-| Set matching `MAPABLE_EDGE_PROXY_SECRET` on Worker + Vercel | `OWNER_ACTION_REQUIRED` |
-| Optional Vercel env `MAPABLE_EDGE_WORKER_URL`               | `OWNER_ACTION_REQUIRED` |
+| Set matching `MAPABLE_EDGE_PROXY_SECRET` on Worker + Vercel                    | `OWNER_ACTION_REQUIRED` |
+| Optional Vercel env `MAPABLE_EDGE_WORKER_URL`                                  | `OWNER_ACTION_REQUIRED` |
 
 Do not invent Production secrets. Full procedure: [../operations/cloudflare-vercel-interop.md](../operations/cloudflare-vercel-interop.md).
 
