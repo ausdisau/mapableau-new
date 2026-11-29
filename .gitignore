@@ -69,6 +69,8 @@ Thumbs.db
 # Package manager locks (keeping pnpm-lock.yaml, ignoring npm/yarn)
 package-lock.json
 yarn.lock
+# Cloudflare Worker package installs with npm under Workers Builds.
+!workers/mapable/package-lock.json
 
 # Husky (uncomment if you don't want to commit husky hooks)
 # .husky/_/
