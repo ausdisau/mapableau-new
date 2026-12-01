@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createBrowserTtsProvider } from "@/lib/connect/speech/browser-tts-provider";
 import type { ConnectSessionSnapshot } from "@/lib/connect/session-service";
+import { createBrowserTtsProvider } from "@/lib/connect/speech/browser-tts-provider";
 
 type ChatMessage = {
   id: string;

@@ -3,12 +3,12 @@ import { z } from "zod";
 import { requireApiSession } from "@/lib/api/auth-handler";
 import { jsonError, jsonOk, zodErrorResponse } from "@/lib/api/response";
 import { isConnectConferencingEnabled } from "@/lib/config/connect-conferencing";
-import { CONNECT_PARTICIPANT_ROLES } from "@/lib/connect/types";
 import { allowConnectTokenMint } from "@/lib/connect/rate-limit";
 import {
   ConnectSessionError,
   issueConnectAccessToken,
 } from "@/lib/connect/session-service";
+import { CONNECT_PARTICIPANT_ROLES } from "@/lib/connect/types";
 
 const BodySchema = z.object({
   role: z.enum(CONNECT_PARTICIPANT_ROLES).optional(),

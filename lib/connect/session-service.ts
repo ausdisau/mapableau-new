@@ -3,11 +3,11 @@ import { createHash, randomBytes } from "crypto";
 import { createAuditEvent } from "@/lib/audit/audit-event-service";
 import { evaluateAuthorityDecision } from "@/lib/authority/authority-decision-service";
 import { isConnectConferencingEnabled } from "@/lib/config/connect-conferencing";
-import { getConferencingProvider } from "@/lib/connect/provider";
 import {
   assertRoleAllowedInPolicy,
   getSessionPolicy,
 } from "@/lib/connect/policy/session-policies";
+import { getConferencingProvider } from "@/lib/connect/provider";
 import {
   getSandboxScenario,
   type ConnectSandboxScenario,
@@ -146,7 +146,6 @@ export async function createSandboxSession(input: {
     throw new ConnectSessionError("Unknown sandbox scenario", 404);
   }
 
-  const policy = getSessionPolicy(scenario.policyKind);
   assertRoleAllowedInPolicy(scenario.policyKind, "participant");
   assertRoleAllowedInPolicy(scenario.policyKind, scenario.counterpartRole);
 

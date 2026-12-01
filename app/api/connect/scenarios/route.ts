@@ -1,5 +1,5 @@
-import { jsonError, jsonOk } from "@/lib/api/response";
 import { requireApiSession } from "@/lib/api/auth-handler";
+import { jsonError, jsonOk } from "@/lib/api/response";
 import { isConnectConferencingEnabled } from "@/lib/config/connect-conferencing";
 import { CONNECT_SANDBOX_SCENARIOS } from "@/lib/connect/sandbox/scenarios";
 
