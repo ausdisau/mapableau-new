@@ -4,6 +4,7 @@ import type {
   CapabilityMaturity,
   ProductionClaimStatus,
 } from "@/lib/ai/platform/types/maturity";
+import type { AgentPurposeDomain } from "@/lib/ai/platform/types/purpose-domain";
 
 export type CapabilityBackend = "deterministic" | "model_backed" | "hybrid";
 
@@ -14,6 +15,8 @@ export type AiCapabilityRegistration = {
   publicName: string;
   internalOwner: string;
   responsibleDomain: string;
+  /** AD One purpose-domain partition; defaults to care when omitted. */
+  purposeDomain?: AgentPurposeDomain;
   intendedUsers: string[];
   intendedPurpose: string;
   prohibitedUses: string[];
