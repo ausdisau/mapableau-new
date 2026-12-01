@@ -65,11 +65,11 @@ export default async function AdminAiAgentsPage() {
         </p>
       </header>
 
-      {/* tabIndex required for axe scrollable-region-focusable (WCAG 2.1.1). */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard access for overflow scroll */}
       <div
         className="overflow-x-auto rounded border"
         role="region"
+        // tabIndex required for axe scrollable-region-focusable (WCAG 2.1.1).
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard access for overflow scroll
         tabIndex={0}
         aria-label="Canonical MapAble operational agents table; scroll horizontally if needed"
       >
