@@ -5,7 +5,11 @@ import { prisma } from "@/lib/prisma";
 
 import { evaluateEvolutionGovernance } from "../guardian/governance";
 import { isEvolutionPaused } from "../jobs/control-state";
-import { runAllowlistedEvolutionQuery } from "./queries";
+import {
+  querySearchDeploymentCorrelation,
+  querySearchErrorRateByRoute,
+  querySearchWorkflowFailures,
+} from "./queries";
 import { sanitiseUntrustedText } from "./prompt-injection";
 
 export type InvestigationResult = {
@@ -64,11 +68,9 @@ export async function runEvolutionInvestigation(input?: {
   }
 
   const [errors, failures, deployments] = await Promise.all([
-    runAllowlistedEvolutionQuery("search_error_rate_by_route", { tenantKey }),
-    runAllowlistedEvolutionQuery("search_workflow_failures", { tenantKey }),
-    runAllowlistedEvolutionQuery("search_deployment_correlation", {
-      tenantKey,
-    }),
+    querySearchErrorRateByRoute({ tenantKey }),
+    querySearchWorkflowFailures({ tenantKey }),
+    querySearchDeploymentCorrelation({ tenantKey }),
   ]);
 
   const friction = [...errors, ...failures].filter((b) => b.count >= 5);

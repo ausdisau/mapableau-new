@@ -28,7 +28,13 @@ export {
   EVOLUTION_HARD_PROHIBITIONS,
 } from "./policy/release-controls";
 
-export { runAllowlistedEvolutionQuery } from "./agent/queries";
+export {
+  runAllowlistedEvolutionQuery,
+  querySearchErrorRateByRoute,
+  querySearchWorkflowFailures,
+  querySearchDeploymentCorrelation,
+  EVOLUTION_ALLOWLISTED_QUERY_IDS,
+} from "./agent/queries";
 export { runEvolutionInvestigation } from "./agent/investigate";
 export {
   sanitiseUntrustedText,
