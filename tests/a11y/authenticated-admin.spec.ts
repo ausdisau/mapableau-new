@@ -3,7 +3,11 @@ import { test } from "@playwright/test";
 import { assertAuthShell } from "./helpers/auth-a11y";
 
 test.describe("admin journeys", () => {
-  for (const route of ["/dashboard", "/dashboard/accessibility"] as const) {
+  for (const route of [
+    "/dashboard",
+    "/dashboard/accessibility",
+    "/dashboard/admin/growth",
+  ] as const) {
     test(`shell ${route}`, async ({ page }) => {
       await assertAuthShell(page, route);
     });

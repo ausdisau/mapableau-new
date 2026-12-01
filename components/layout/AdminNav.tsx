@@ -13,6 +13,7 @@ const OPS_LINKS = [
   { href: "/admin/ops/safeguarding", label: "Safeguarding" },
   { href: "/admin/ops/trust-safety", label: "Trust & safety" },
   { href: "/admin/engagement", label: "Engagement" },
+  { href: "/dashboard/admin/growth", label: "Growth Engine" },
   { href: "/admin/ops/billing", label: "Billing" },
   { href: "/admin/ops/compliance", label: "Compliance" },
   { href: "/admin/ops/agent-runs", label: "Agent runs" },
