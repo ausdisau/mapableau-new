@@ -16644,3 +16644,268 @@ model SupportIntelDemandCell {
   @@index([state])
   @@map("support_intel_demand_cells")
 }
+
+// ---------------------------------------------------------------------------
+// Growth Engine v0.1 — brand-scoped marketing intelligence (no participant FKs)
+// ---------------------------------------------------------------------------
+
+enum GrowthContentState {
+  draft
+  reviewed
+  approved
+  queued
+  provider_confirmed_scheduled
+  verified_published
+  held
+  failed
+  cancelled
+}
+
+enum GrowthDataProvenance {
+  missing
+  stale
+  unsupported
+  partial
+  verified_live
+  synthetic
+}
+
+enum GrowthRunKind {
+  daily_ingest
+  weekly_brief
+  reconcile
+  seo_audit
+  manual
+}
+
+enum GrowthRunStatus {
+  pending
+  running
+  succeeded
+  failed
+  skipped
+}
+
+model GrowthBrand {
+  id              String   @id @default(cuid())
+  externalBrandId String   @unique @map("external_brand_id")
+  name            String
+  timezone        String   @default("Australia/Sydney")
+  connected       Boolean  @default(false)
+  allowlisted     Boolean  @default(true)
+  providerId      String   @default("synthetic") @map("provider_id")
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  channels    GrowthChannel[]
+  snapshots   GrowthMetricSnapshot[]
+  hypotheses  GrowthCampaignHypothesis[]
+  drafts      GrowthContentDraft[]
+  experiments GrowthExperiment[]
+  posts       GrowthExternalPostIdentity[]
+
+  @@index([providerId])
+  @@map("growth_brands")
+}
+
+model GrowthChannel {
+  id                 String   @id @default(cuid())
+  brandId            String   @map("brand_id")
+  brand              GrowthBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  externalChannelId  String   @map("external_channel_id")
+  network            String
+  displayName        String   @map("display_name")
+  connected          Boolean  @default(false)
+  provenance         GrowthDataProvenance @default(synthetic)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  snapshots GrowthMetricSnapshot[]
+
+  @@unique([brandId, externalChannelId])
+  @@index([network])
+  @@map("growth_channels")
+}
+
+model GrowthMetricDefinition {
+  id          String   @id @default(cuid())
+  metricKey   String   @unique @map("metric_key")
+  label       String
+  unit        String?
+  supported   Boolean  @default(true)
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  snapshots GrowthMetricSnapshot[]
+
+  @@map("growth_metric_definitions")
+}
+
+model GrowthMetricSnapshot {
+  id              String   @id @default(cuid())
+  brandId         String   @map("brand_id")
+  brand           GrowthBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  channelId       String?  @map("channel_id")
+  channel         GrowthChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  metricId        String   @map("metric_id")
+  metric          GrowthMetricDefinition @relation(fields: [metricId], references: [id], onDelete: Cascade)
+  value           Float?
+  windowStartUtc  DateTime @map("window_start_utc") @db.Timestamptz(6)
+  windowEndUtc    DateTime @map("window_end_utc") @db.Timestamptz(6)
+  provenance      GrowthDataProvenance @default(synthetic)
+  asOfUtc         DateTime @map("as_of_utc") @db.Timestamptz(6)
+  reason          String?
+  runId           String?  @map("run_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([brandId, channelId, metricId, windowStartUtc, windowEndUtc])
+  @@index([asOfUtc])
+  @@index([runId])
+  @@map("growth_metric_snapshots")
+}
+
+model GrowthCampaignHypothesis {
+  id              String   @id @default(cuid())
+  brandId         String   @map("brand_id")
+  brand           GrowthBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  title           String
+  statement       String
+  evidenceJson    Json     @map("evidence_json")
+  competingExplanations Json? @map("competing_explanations")
+  sampleSize      Int?     @map("sample_size")
+  status          String   @default("proposed")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  drafts      GrowthContentDraft[]
+  experiments GrowthExperiment[]
+
+  @@index([brandId, status])
+  @@map("growth_campaign_hypotheses")
+}
+
+model GrowthContentDraft {
+  id              String   @id @default(cuid())
+  brandId         String   @map("brand_id")
+  brand           GrowthBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  hypothesisId    String?  @map("hypothesis_id")
+  hypothesis      GrowthCampaignHypothesis? @relation(fields: [hypothesisId], references: [id], onDelete: SetNull)
+  version         Int      @default(1)
+  state           GrowthContentState @default(draft)
+  text            String
+  mediaUrls       String[] @default([]) @map("media_urls")
+  altTexts        String[] @default([]) @map("alt_texts")
+  networks        String[] @default([])
+  scheduledAtUtc  DateTime? @map("scheduled_at_utc") @db.Timestamptz(6)
+  timezone        String   @default("Australia/Sydney")
+  contentHash     String   @map("content_hash")
+  createdByUserId String?  @map("created_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  approvals GrowthApproval[]
+  posts     GrowthExternalPostIdentity[]
+
+  @@index([brandId, state])
+  @@index([contentHash])
+  @@map("growth_content_drafts")
+}
+
+model GrowthExperiment {
+  id              String   @id @default(cuid())
+  brandId         String   @map("brand_id")
+  brand           GrowthBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  hypothesisId    String?  @map("hypothesis_id")
+  hypothesis      GrowthCampaignHypothesis? @relation(fields: [hypothesisId], references: [id], onDelete: SetNull)
+  name            String
+  status          String   @default("planned")
+  evidenceJson    Json     @default("{}") @map("evidence_json")
+  outcomeNotes    String?  @map("outcome_notes")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([brandId, status])
+  @@map("growth_experiments")
+}
+
+model GrowthApproval {
+  id               String   @id @default(cuid())
+  draftId          String   @map("draft_id")
+  draft            GrowthContentDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  contentHash      String   @map("content_hash")
+  brandExternalId  String   @map("brand_external_id")
+  networks         String[] @default([])
+  mediaUrls        String[] @default([]) @map("media_urls")
+  scheduledAtUtc   DateTime? @map("scheduled_at_utc") @db.Timestamptz(6)
+  approvedByUserId String   @map("approved_by_user_id")
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([draftId])
+  @@index([contentHash])
+  @@map("growth_approvals")
+}
+
+model GrowthExternalPostIdentity {
+  id              String   @id @default(cuid())
+  brandId         String   @map("brand_id")
+  brand           GrowthBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  draftId         String?  @map("draft_id")
+  draft           GrowthContentDraft? @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  externalPostId  String   @map("external_post_id")
+  providerId      String   @map("provider_id")
+  remoteStatus    String?  @map("remote_status")
+  approvalHash    String?  @map("approval_hash")
+  lastReconciledAt DateTime? @map("last_reconciled_at") @db.Timestamptz(6)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([providerId, externalPostId])
+  @@index([brandId])
+  @@map("growth_external_post_identities")
+}
+
+model GrowthRun {
+  id           String          @id @default(cuid())
+  kind         GrowthRunKind
+  status       GrowthRunStatus @default(pending)
+  windowKey    String          @map("window_key")
+  providerId   String          @map("provider_id")
+  dryRun       Boolean         @default(true) @map("dry_run")
+  startedAt    DateTime?       @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime?       @map("finished_at") @db.Timestamptz(6)
+  summaryJson  Json?           @map("summary_json")
+  errorMessage String?         @map("error_message")
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([kind, windowKey])
+  @@index([status, createdAt])
+  @@map("growth_runs")
+}
+
+model GrowthAuditEvent {
+  id         String   @id @default(cuid())
+  action     String
+  actorUserId String? @map("actor_user_id")
+  brandId    String?  @map("brand_id")
+  draftId    String?  @map("draft_id")
+  detailJson Json?    @map("detail_json")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([action, createdAt])
+  @@index([brandId])
+  @@map("growth_audit_events")
+}
+
+model GrowthLearningPrecedent {
+  id          String   @id @default(cuid())
+  brandId     String?  @map("brand_id")
+  title       String
+  lesson      String
+  evidenceJson Json    @default("{}") @map("evidence_json")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([brandId])
+  @@map("growth_learning_precedents")
+}
