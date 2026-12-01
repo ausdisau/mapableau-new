@@ -1,3 +1,4 @@
+import { AdOneOrchestrationPanel } from "@/components/ai-platform/AdOneOrchestrationPanel";
 import {
   listMapAbleAgents,
   validateMapAbleAgentRegistry,
@@ -42,7 +43,9 @@ export default async function AdminAiAgentsPage() {
         <p className="max-w-3xl text-muted-foreground">
           Canonical operational agents (maximum eight). Capabilities, authority
           ceilings, consent scopes, kill switches and evaluation suites are
-          shown for governance. This page does not enable autonomous execution.
+          shown for governance. AD One orchestration (Growth/Evolution) appears
+          below as capabilities — not additional CareOS agents. This page does
+          not enable autonomous execution.
         </p>
         <p
           className="text-sm"
@@ -226,6 +229,8 @@ export default async function AdminAiAgentsPage() {
         is not listed as an operational agent. Safeguarding is a human
         escalation gate, not an operational agent.
       </p>
+
+      <AdOneOrchestrationPanel />
     </div>
   );
 }

@@ -123,3 +123,123 @@ export async function listAgentRunsForAdmin(filters?: {
     take: 50,
   });
 }
+
+/** AD One durable async lifecycle states (no participant FK required). */
+export const ORCHESTRATION_AGENT_RUN_STATUSES = [
+  "queued",
+  "leased",
+  "waiting",
+  "completed",
+  "failed",
+  "cancelled",
+] as const satisfies readonly AgentRunStatus[];
+
+export type OrchestrationAgentRunStatus =
+  (typeof ORCHESTRATION_AGENT_RUN_STATUSES)[number];
+
+const ORCHESTRATION_TRANSITIONS: Record<
+  OrchestrationAgentRunStatus,
+  OrchestrationAgentRunStatus[]
+> = {
+  queued: ["leased", "cancelled", "failed"],
+  leased: ["waiting", "completed", "failed", "cancelled"],
+  waiting: ["queued", "leased", "completed", "failed", "cancelled"],
+  completed: [],
+  failed: [],
+  cancelled: [],
+};
+
+export function canTransitionOrchestrationAgentRun(
+  from: AgentRunStatus,
+  to: AgentRunStatus,
+): boolean {
+  if (
+    !(ORCHESTRATION_AGENT_RUN_STATUSES as readonly string[]).includes(from) ||
+    !(ORCHESTRATION_AGENT_RUN_STATUSES as readonly string[]).includes(to)
+  ) {
+    return false;
+  }
+  return ORCHESTRATION_TRANSITIONS[from as OrchestrationAgentRunStatus].includes(
+    to as OrchestrationAgentRunStatus,
+  );
+}
+
+/**
+ * Create an orchestration AgentRun without participant/care FKs.
+ * Persistence remains gated by AGENT_RUN_PERSISTENCE_ENABLED.
+ */
+export async function createOrchestrationAgentRun(input: {
+  inputSummary?: Record<string, unknown>;
+  outputSummary?: Record<string, unknown>;
+  status?: OrchestrationAgentRunStatus;
+  humanReviewRequired?: boolean;
+  riskTier?: AgentRiskTier;
+  actorUserId?: string;
+}) {
+  if (!platformPatternsConfig.agentRunPersistenceEnabled) {
+    return { id: null, skipped: true as const };
+  }
+
+  const status = input.status ?? "queued";
+  const run = await prisma.agentRun.create({
+    data: {
+      agentType: "orchestration",
+      status,
+      riskTier: input.riskTier ?? "low",
+      humanReviewRequired: input.humanReviewRequired ?? true,
+      participantConfirmationRequired: false,
+      inputSummary: (input.inputSummary ?? undefined) as
+        | Prisma.InputJsonValue
+        | undefined,
+      outputSummary: (input.outputSummary ?? undefined) as
+        | Prisma.InputJsonValue
+        | undefined,
+      toolsCalled: [],
+      guardrailsTriggered: [],
+      participantId: null,
+      careRequestId: null,
+    },
+  });
+
+  if (input.actorUserId) {
+    await createAuditEvent({
+      actorUserId: input.actorUserId,
+      action: "agent_run.orchestration_queued",
+      entityType: "AgentRun",
+      entityId: run.id,
+      metadata: {
+        agentType: "orchestration",
+        status,
+      },
+    });
+  }
+
+  return run;
+}
+
+export async function transitionOrchestrationAgentRun(input: {
+  agentRunId: string;
+  to: OrchestrationAgentRunStatus;
+  outputSummary?: Record<string, unknown>;
+}) {
+  const existing = await prisma.agentRun.findUnique({
+    where: { id: input.agentRunId },
+  });
+  if (!existing || existing.agentType !== "orchestration") {
+    throw new Error("ORCHESTRATION_RUN_NOT_FOUND");
+  }
+  if (!canTransitionOrchestrationAgentRun(existing.status, input.to)) {
+    throw new Error(
+      `ORCHESTRATION_INVALID_TRANSITION:${existing.status}->${input.to}`,
+    );
+  }
+  return prisma.agentRun.update({
+    where: { id: input.agentRunId },
+    data: {
+      status: input.to,
+      outputSummary: (input.outputSummary ?? undefined) as
+        | Prisma.InputJsonValue
+        | undefined,
+    },
+  });
+}
