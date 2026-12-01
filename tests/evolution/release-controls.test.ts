@@ -80,25 +80,25 @@ describe("Evolution release controls", () => {
       }).allowed,
     ).toBe(false);
 
-    expect(
-      evalElig({
-        filePaths: ["lib/search/apply-interpretation.ts"],
-        evidenceComplete: true,
-        costUnitsUsed: 9999,
-        timedOut: false,
-        highImpactEscalated: false,
-      }).reason,
-    ).toBe("budget_exhausted");
+    const budget = evalElig({
+      filePaths: ["lib/search/apply-interpretation.ts"],
+      evidenceComplete: true,
+      costUnitsUsed: 9999,
+      timedOut: false,
+      highImpactEscalated: false,
+    });
+    expect(budget.allowed).toBe(false);
+    if (!budget.allowed) expect(budget.reason).toBe("budget_exhausted");
 
-    expect(
-      evalElig({
-        filePaths: ["lib/search/apply-interpretation.ts"],
-        evidenceComplete: true,
-        costUnitsUsed: 1,
-        timedOut: true,
-        highImpactEscalated: false,
-      }).reason,
-    ).toBe("timeout_exhausted");
+    const timeout = evalElig({
+      filePaths: ["lib/search/apply-interpretation.ts"],
+      evidenceComplete: true,
+      costUnitsUsed: 1,
+      timedOut: true,
+      highImpactEscalated: false,
+    });
+    expect(timeout.allowed).toBe(false);
+    if (!timeout.allowed) expect(timeout.reason).toBe("timeout_exhausted");
   });
 
   it("denies high-impact escalated patches", async () => {

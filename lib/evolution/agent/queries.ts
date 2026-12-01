@@ -3,6 +3,8 @@
  * No arbitrary SQL — only these builders may touch Evolution tables.
  */
 
+import type { EvolutionAggregateBucket, EvolutionFinding, EvolutionHypothesis } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 export const EVOLUTION_ALLOWLISTED_QUERY_IDS = [
@@ -15,10 +17,50 @@ export const EVOLUTION_ALLOWLISTED_QUERY_IDS = [
 
 export type EvolutionQueryId = (typeof EVOLUTION_ALLOWLISTED_QUERY_IDS)[number];
 
+export type EvolutionFindingWithHypotheses = EvolutionFinding & {
+  hypotheses: EvolutionHypothesis[];
+};
+
+export type EvolutionDeploymentCorrelationRow = {
+  deploymentId: string | null;
+  metricKey: string;
+  _sum: { count: number | null };
+};
+
+type QueryOpts = {
+  tenantKey?: string;
+  hours?: number;
+  organisationId?: string;
+};
+
+export async function runAllowlistedEvolutionQuery(
+  queryId: "search_aggregate_buckets_recent",
+  opts?: QueryOpts,
+): Promise<EvolutionAggregateBucket[]>;
+export async function runAllowlistedEvolutionQuery(
+  queryId: "search_error_rate_by_route",
+  opts?: QueryOpts,
+): Promise<EvolutionAggregateBucket[]>;
+export async function runAllowlistedEvolutionQuery(
+  queryId: "search_workflow_failures",
+  opts?: QueryOpts,
+): Promise<EvolutionAggregateBucket[]>;
+export async function runAllowlistedEvolutionQuery(
+  queryId: "search_findings_open",
+  opts?: QueryOpts,
+): Promise<EvolutionFindingWithHypotheses[]>;
+export async function runAllowlistedEvolutionQuery(
+  queryId: "search_deployment_correlation",
+  opts?: QueryOpts,
+): Promise<EvolutionDeploymentCorrelationRow[]>;
 export async function runAllowlistedEvolutionQuery(
   queryId: EvolutionQueryId,
-  opts?: { tenantKey?: string; hours?: number; organisationId?: string },
-) {
+  opts?: QueryOpts,
+): Promise<
+  | EvolutionAggregateBucket[]
+  | EvolutionFindingWithHypotheses[]
+  | EvolutionDeploymentCorrelationRow[]
+> {
   const tenantKey = opts?.tenantKey ?? "default";
   const hours = opts?.hours ?? 48;
   const since = new Date(Date.now() - hours * 3600_000);
@@ -37,8 +79,8 @@ export async function runAllowlistedEvolutionQuery(
         orderBy: { bucketStart: "desc" },
         take: 200,
       });
-    case "search_error_rate_by_route": {
-      const rows = await prisma.evolutionAggregateBucket.findMany({
+    case "search_error_rate_by_route":
+      return prisma.evolutionAggregateBucket.findMany({
         where: {
           module: "search",
           tenantKey,
@@ -49,8 +91,6 @@ export async function runAllowlistedEvolutionQuery(
         },
         take: 200,
       });
-      return rows;
-    }
     case "search_workflow_failures":
       return prisma.evolutionAggregateBucket.findMany({
         where: {
