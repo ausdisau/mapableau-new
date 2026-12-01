@@ -17,7 +17,10 @@ test.describe("Connect Conferencing sandbox a11y", () => {
     // Unauthenticated users may land on login — that shell is covered elsewhere.
     const path = new URL(page.url()).pathname;
     if (path.includes("login")) {
-      test.skip(true, "Auth required — run with storage state for authenticated axe");
+      test.skip(
+        true,
+        "Auth required — run with storage state for authenticated axe",
+      );
       return;
     }
 
