@@ -16644,3 +16644,229 @@ model SupportIntelDemandCell {
   @@index([state])
   @@map("support_intel_demand_cells")
 }
+
+// ---------------------------------------------------------------------------
+// MapAble Evolution v0.1 — experience intelligence + bounded repair ledger
+// ---------------------------------------------------------------------------
+
+enum EvolutionEventSource {
+  synthetic
+  live
+}
+
+enum EvolutionFindingStatus {
+  open
+  investigating
+  verified
+  escalated
+  dismissed
+  patched_draft
+  resolved
+}
+
+enum EvolutionJobKind {
+  aggregate
+  investigate
+  a11y_scan
+  repair
+  consolidate
+  reconcile
+}
+
+enum EvolutionJobStatus {
+  pending
+  running
+  succeeded
+  failed
+  skipped
+  timed_out
+  budget_exhausted
+}
+
+enum EvolutionHypothesisStatus {
+  proposed
+  competing
+  supported
+  rejected
+}
+
+enum EvolutionGovernanceDecision {
+  allow_investigate
+  escalate
+  refuse
+  pause
+  resume
+}
+
+model EvolutionControlState {
+  id        String   @id @default("singleton")
+  paused    Boolean  @default(false)
+  pauseReason String? @map("pause_reason")
+  pausedByUserId String? @map("paused_by_user_id")
+  pausedAt  DateTime? @map("paused_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("evolution_control_state")
+}
+
+/// Consent-aware, privacy-filtered experience telemetry (Search vertical first).
+model EvolutionTelemetryEvent {
+  id                 String               @id @default(cuid())
+  source             EvolutionEventSource @default(synthetic)
+  module             String
+  routeTemplate      String               @map("route_template")
+  interactionCategory String              @map("interaction_category")
+  errorCategory      String?              @map("error_category")
+  errorCode          String?              @map("error_code")
+  performanceMs      Int?                 @map("performance_ms")
+  workflowOutcome    String?              @map("workflow_outcome")
+  a11yFeedbackCode   String?              @map("a11y_feedback_code")
+  appVersion         String               @map("app_version")
+  deploymentId       String               @map("deployment_id")
+  organisationId     String?              @map("organisation_id")
+  tenantKey          String               @default("default") @map("tenant_key")
+  purpose            String               @default("experience_analytics")
+  consentPresent     Boolean              @default(false) @map("consent_present")
+  payloadJson        Json                 @default("{}") @map("payload_json")
+  retentionExpiresAt DateTime             @map("retention_expires_at") @db.Timestamptz(6)
+  occurredAt         DateTime             @map("occurred_at") @db.Timestamptz(6)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([module, occurredAt])
+  @@index([tenantKey, organisationId])
+  @@index([retentionExpiresAt])
+  @@index([source, module])
+  @@map("evolution_telemetry_events")
+}
+
+model EvolutionAggregateBucket {
+  id               String   @id @default(cuid())
+  module           String
+  routeTemplate    String   @map("route_template")
+  metricKey        String   @map("metric_key")
+  bucketStart      DateTime @map("bucket_start") @db.Timestamptz(6)
+  bucketEnd        DateTime @map("bucket_end") @db.Timestamptz(6)
+  count            Int
+  suppressed       Boolean  @default(false)
+  kThreshold       Int      @map("k_threshold")
+  tenantKey        String   @default("default") @map("tenant_key")
+  /// Non-null tenant isolation key; use "none" when organisation is absent.
+  organisationScope String  @default("none") @map("organisation_scope")
+  organisationId   String?  @map("organisation_id")
+  deploymentId     String?  @map("deployment_id")
+  payloadJson      Json     @default("{}") @map("payload_json")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([module, routeTemplate, metricKey, bucketStart, tenantKey, organisationScope], map: "evolution_agg_bucket_uidx")
+  @@index([module, bucketStart])
+  @@map("evolution_aggregate_buckets")
+}
+
+model EvolutionFinding {
+  id                    String                 @id @default(cuid())
+  module                String                 @default("search")
+  title                 String
+  summary               String
+  status                EvolutionFindingStatus @default(open)
+  anomalyKind           String                 @map("anomaly_kind")
+  defectVsAvailability  String?                @map("defect_vs_availability")
+  uncertaintyScore      Float                  @default(0.5) @map("uncertainty_score")
+  riskScore             Float                  @default(0.5) @map("risk_score")
+  highImpact            Boolean                @default(false) @map("high_impact")
+  differentialImpactJson Json?                 @map("differential_impact_json")
+  evidenceJson          Json                   @default("{}") @map("evidence_json")
+  deploymentId          String?                @map("deployment_id")
+  tenantKey             String                 @default("default") @map("tenant_key")
+  organisationId        String?                @map("organisation_id")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  hypotheses EvolutionHypothesis[]
+  repairRuns EvolutionRepairRun[]
+  reports    EvolutionInvestigationReport[]
+
+  @@index([status, module])
+  @@index([tenantKey])
+  @@map("evolution_findings")
+}
+
+model EvolutionHypothesis {
+  id          String                    @id @default(cuid())
+  findingId   String                    @map("finding_id")
+  finding     EvolutionFinding          @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  statement   String
+  status      EvolutionHypothesisStatus @default(proposed)
+  competingWithId String?               @map("competing_with_id")
+  supportScore Float                    @default(0) @map("support_score")
+  evidenceJson Json                     @default("{}") @map("evidence_json")
+  createdAt   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([findingId])
+  @@map("evolution_hypotheses")
+}
+
+model EvolutionInvestigationReport {
+  id           String          @id @default(cuid())
+  findingId    String          @map("finding_id")
+  finding      EvolutionFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  reportJson   Json            @map("report_json")
+  governance   EvolutionGovernanceDecision @default(allow_investigate)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([findingId])
+  @@map("evolution_investigation_reports")
+}
+
+model EvolutionJobLease {
+  id             String             @id @default(cuid())
+  jobKind        EvolutionJobKind   @map("job_kind")
+  idempotencyKey String             @unique @map("idempotency_key")
+  status         EvolutionJobStatus @default(pending)
+  leaseOwner     String?            @map("lease_owner")
+  leaseExpiresAt DateTime?          @map("lease_expires_at") @db.Timestamptz(6)
+  attempt        Int                @default(0)
+  maxAttempts    Int                @default(3) @map("max_attempts")
+  lastError      String?            @map("last_error")
+  resultJson     Json?              @map("result_json")
+  startedAt      DateTime?          @map("started_at") @db.Timestamptz(6)
+  finishedAt     DateTime?          @map("finished_at") @db.Timestamptz(6)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([jobKind, status])
+  @@index([leaseExpiresAt])
+  @@map("evolution_job_leases")
+}
+
+model EvolutionRepairRun {
+  id              String             @id @default(cuid())
+  findingId       String?            @map("finding_id")
+  finding         EvolutionFinding?  @relation(fields: [findingId], references: [id], onDelete: SetNull)
+  status          EvolutionJobStatus @default(pending)
+  branchName      String?            @map("branch_name")
+  draftPrUrl      String?            @map("draft_pr_url")
+  previewUrl      String?            @map("preview_url")
+  costUnits       Int                @default(0) @map("cost_units")
+  evidenceJson    Json               @default("{}") @map("evidence_json")
+  testResultsJson Json               @default("{}") @map("test_results_json")
+  denialReason    String?            @map("denial_reason")
+  lessonLearned   String?            @map("lesson_learned")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt      DateTime?          @map("finished_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@index([findingId])
+  @@map("evolution_repair_runs")
+}
+
+model EvolutionLesson {
+  id        String   @id @default(cuid())
+  topic     String
+  summary   String
+  sourceRunId String? @map("source_run_id")
+  payloadJson Json   @default("{}") @map("payload_json")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([topic])
+  @@map("evolution_lessons")
+}
