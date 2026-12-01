@@ -6971,7 +6971,7 @@ model FhirSyncError {
   createdAt    DateTime @default(now())
 }
 
-// Telehealth
+// Telehealth + MapAble Connect Conferencing (shared room SoT)
 model TelehealthVideoRoom {
   id              String   @id @default(cuid())
   appointmentId   String?
@@ -6982,17 +6982,39 @@ model TelehealthVideoRoom {
   expiresAt       DateTime?
   createdAt       DateTime @default(now())
 
+  /// Connect Conferencing extensions (v0.1) — optional; legacy telehealth rows leave null.
+  policyKind              String?
+  sessionMode             String?
+  waitingState            String?  @default("waiting")
+  participantSubjectId    String?
+  scenarioId              String?
+  providerRegion          String?
+  recordingEnabled        Boolean  @default(false)
+  transcriptionEnabled    Boolean  @default(false)
+  aiProcessingEnabled     Boolean  @default(false)
+  turnTakingSeconds       Int?
+  responseTimeSeconds     Int?
+  lowBandwidth            Boolean  @default(false)
+  reconnectTokenHash      String?
+  createdById             String?
+
   participants TelehealthRoomParticipant[]
   events       TelehealthRoomEvent[]
+  chatMessages ConnectSessionChatMessage[]
 }
 
 model TelehealthRoomParticipant {
-  id        String              @id @default(cuid())
-  roomId    String
-  room      TelehealthVideoRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  userId    String
-  role      String
-  joinedAt  DateTime?
+  id              String              @id @default(cuid())
+  roomId          String
+  room            TelehealthVideoRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId          String
+  role            String
+  joinedAt        DateTime?
+  displayName     String?
+  waitingStatus   String?             @default("waiting")
+  cameraDefaultOff Boolean            @default(false)
+  micDefaultOff   Boolean             @default(false)
+  identityVisible Boolean             @default(true)
 
   @@unique([roomId, userId])
 }
@@ -7014,6 +7036,19 @@ model TelehealthRecordingConsent {
   createdAt DateTime @default(now())
 
   @@unique([roomId, userId])
+}
+
+/// In-session text channel for Connect Conferencing (sandbox / consultation).
+model ConnectSessionChatMessage {
+  id        String              @id @default(cuid())
+  roomId    String
+  room      TelehealthVideoRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId  String
+  body      String
+  viaAac    Boolean             @default(false)
+  createdAt DateTime            @default(now())
+
+  @@index([roomId, createdAt])
 }
 
 // Scheduling

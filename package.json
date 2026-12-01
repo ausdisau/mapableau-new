@@ -135,6 +135,7 @@
     "embla-carousel-react": "^8.6.0",
     "framer-motion": "^12.26.1",
     "leaflet": "^1.9.4",
+    "livekit-server-sdk": "^2.20.1",
     "lucide-react": "^0.562.0",
     "maplibre-gl": "^5.24.0",
     "next": "15.5.21",
@@ -199,7 +200,9 @@
       "defu": ">=6.1.5",
       "effect": ">=3.20.0",
       "sharp": "0.35.3",
-      "postcss": ">=8.5.12"
+      "postcss": ">=8.5.12",
+      "cross-spawn": "7.1.2",
+      "engine.io": ">=6.6.12"
     }
   }
 }
