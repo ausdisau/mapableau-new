@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 export async function appendGrowthAuditEvent(input: {
@@ -14,7 +16,9 @@ export async function appendGrowthAuditEvent(input: {
         actorUserId: input.actorUserId ?? null,
         brandId: input.brandId ?? null,
         draftId: input.draftId ?? null,
-        detailJson: input.detail ?? undefined,
+        detailJson: (input.detail ?? undefined) as
+          | Prisma.InputJsonValue
+          | undefined,
       },
     });
   } catch {

@@ -124,20 +124,20 @@ export class MetricoolRestMarketingProvider implements MarketingProvider {
         ? ((result.data as { data: unknown[] }).data)
         : [];
 
-    return rows
-      .map((row) => {
-        const obj = row as Record<string, unknown>;
-        const blogId = String(obj.id ?? obj.blogId ?? "");
-        if (!blogId || !this.allowlistOk(blogId)) return null;
-        return {
-          externalBrandId: blogId,
-          name: String(obj.name ?? obj.title ?? `Brand ${blogId}`),
-          timezone: String(obj.timezone ?? "Australia/Sydney"),
-          connected: true,
-          provenance: "verified_live" as const,
-        };
-      })
-      .filter((b): b is GrowthBrandDto => Boolean(b));
+    const brands: GrowthBrandDto[] = [];
+    for (const row of rows) {
+      const obj = row as Record<string, unknown>;
+      const blogId = String(obj.id ?? obj.blogId ?? "");
+      if (!blogId || !this.allowlistOk(blogId)) continue;
+      brands.push({
+        externalBrandId: blogId,
+        name: String(obj.name ?? obj.title ?? `Brand ${blogId}`),
+        timezone: String(obj.timezone ?? "Australia/Sydney"),
+        connected: true,
+        provenance: "verified_live",
+      });
+    }
+    return brands;
   }
 
   async discoverChannels(brandExternalId: string): Promise<GrowthChannelDto[]> {
