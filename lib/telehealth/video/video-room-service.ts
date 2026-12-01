@@ -3,9 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { jitsiVideoAdapter } from "@/lib/telehealth/video/jitsi-video-adapter";
 import { livekitVideoAdapter } from "@/lib/telehealth/video/livekit-video-adapter";
 import { mockVideoAdapter } from "@/lib/telehealth/video/mock-video-adapter";
-import { getVideoProvider } from "@/lib/telehealth/video/video-adapter";
+import {
+  getVideoProvider,
+  type VideoAdapter,
+} from "@/lib/telehealth/video/video-adapter";
 
-function getAdapter() {
+/** LiveKit/mock adapters delegate to Connect Conferencing providers. */
+function getAdapter(): VideoAdapter {
   const p = getVideoProvider();
   if (p === "jitsi") return jitsiVideoAdapter;
   if (p === "livekit") return livekitVideoAdapter;

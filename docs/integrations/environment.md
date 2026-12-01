@@ -85,10 +85,11 @@ Always required when the app runs against a database.
 Medplum: `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET`  
 HAPI: `HAPI_FHIR_BASE_URL`
 
-### Telehealth (`TELEHEALTH_VIDEO_PROVIDER=jitsi` or `livekit`)
+### Telehealth / Connect Conferencing (`TELEHEALTH_VIDEO_PROVIDER=jitsi` or `livekit`)
 
 Jitsi: `JITSI_BASE_URL`  
-LiveKit: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`
+LiveKit: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`  
+Connect Conferencing sandbox: `MAPABLE_CONNECT_CONFERENCING_ENABLED=true` (default off). When LiveKit secrets are missing, Connect falls back to the accessible mock / non-AI media plane.
 
 ### Scheduling (`SCHEDULING_PROVIDER=calcom`)
 
