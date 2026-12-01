@@ -1,0 +1,39 @@
+name: Evolution Validate
+
+on:
+  pull_request:
+    paths:
+      - "lib/evolution/**"
+      - "lib/config/evolution.ts"
+      - "app/admin/evolution/**"
+      - "app/api/admin/evolution/**"
+      - "tests/evolution/**"
+      - "prisma/migrations/**mapable_evolution**"
+      - "docs/evolution/**"
+      - ".github/workflows/evolution-*.yml"
+  push:
+    branches: [main]
+    paths:
+      - "lib/evolution/**"
+      - "tests/evolution/**"
+
+concurrency:
+  group: evolution-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evolution-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prisma generate
+      - run: pnpm exec vitest run tests/evolution

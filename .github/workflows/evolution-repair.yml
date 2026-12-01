@@ -1,0 +1,88 @@
+# MapAble Evolution — candidate patch generation (PRIMARY trigger for repair).
+# Cursor Automations must remain disabled for this job to avoid duplicate runs.
+# Draft PR only. Never merges. Never deploys to production.
+
+name: Evolution Repair
+
+on:
+  schedule:
+    # Daily 06:15 UTC — single primary trigger
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+    inputs:
+      finding_id:
+        description: "Optional Evolution finding id"
+        required: false
+      dry_run:
+        description: "Skip remote draft PR creation"
+        required: false
+        default: "true"
+
+concurrency:
+  group: evolution-repair
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+
+jobs:
+  candidate-patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MAPABLE_EVOLUTION_ENABLED: "true"
+      MAPABLE_EVOLUTION_REPAIR_ENABLED: ${{ secrets.MAPABLE_EVOLUTION_REPAIR_ENABLED || 'false' }}
+      MAPABLE_EVOLUTION_AUTONOMOUS_RELEASE: "false"
+      MAPABLE_EVOLUTION_TELEMETRY_LIVE: "false"
+      MAPABLE_EVOLUTION_PAUSED: ${{ secrets.MAPABLE_EVOLUTION_PAUSED || 'false' }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Prisma generate
+        run: pnpm exec prisma generate
+
+      - name: Refuse if repair disabled or paused
+        run: |
+          if [ "${MAPABLE_EVOLUTION_REPAIR_ENABLED}" != "true" ]; then
+            echo "Repair disabled — no candidate patch this run."
+            exit 0
+          fi
+          if [ "${MAPABLE_EVOLUTION_PAUSED}" = "true" ]; then
+            echo "Evolution paused — skipping."
+            exit 0
+          fi
+
+      - name: Prepare candidate (dry-run safe)
+        if: env.MAPABLE_EVOLUTION_REPAIR_ENABLED == 'true'
+        env:
+          EVOLUTION_FINDING_ID: ${{ inputs.finding_id }}
+          EVOLUTION_DRY_RUN: ${{ inputs.dry_run || 'true' }}
+        run: pnpm exec tsx scripts/evolution/prepare-repair-candidate.ts
+
+      - name: Unit tests (Evolution)
+        if: env.MAPABLE_EVOLUTION_REPAIR_ENABLED == 'true'
+        run: pnpm exec vitest run tests/evolution
+
+      - name: Note CI ceiling
+        run: |
+          echo "Lint/typecheck/Playwright a11y run on the draft PR via existing CI."
+          echo "Agents must not merge, deploy, migrate production, or weaken required checks."
