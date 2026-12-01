@@ -65,7 +65,12 @@ export default async function AdminAiAgentsPage() {
         </p>
       </header>
 
-      <div className="overflow-x-auto rounded border">
+      <div
+        className="overflow-x-auto rounded border"
+        role="region"
+        tabIndex={0}
+        aria-label="Canonical MapAble operational agents table; scroll horizontally if needed"
+      >
         <table className="w-full min-w-[72rem] border-collapse text-left text-sm">
           <caption className="sr-only">
             Canonical MapAble operational agents with status, domains,

@@ -196,8 +196,7 @@ export async function createOrchestrationAgentRun(input: {
         | undefined,
       toolsCalled: [],
       guardrailsTriggered: [],
-      participantId: null,
-      careRequestId: null,
+      // Omit care/participant FKs — orchestration runs are non-care purpose-domain.
     },
   });
 

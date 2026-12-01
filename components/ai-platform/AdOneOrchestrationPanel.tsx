@@ -42,12 +42,30 @@ export function AdOneOrchestrationPanel() {
         </p>
       </header>
 
+      <p className="sr-only" role="status" aria-live="polite">
+        Orchestration{" "}
+        {adOneOrchestrationFlags.isEnabled() ? "enabled" : "disabled"}; live
+        execution{" "}
+        {adOneOrchestrationFlags.isLiveExecutionEnabled()
+          ? "enabled"
+          : "disabled"}
+        ; kill state{" "}
+        {kill.killed
+          ? `engaged (${kill.reasons.join("; ")})`
+          : durableKills.length > 0
+            ? `ledger engaged (${durableKills.length})`
+            : "clear"}
+        ; {status.jobs.length} jobs, {status.leases.length} leases,{" "}
+        {status.scheduleRequests.filter((s) => s.status === "pending").length}{" "}
+        pending schedules.
+      </p>
+
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded border p-3">
           <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Master flag
           </dt>
-          <dd className="mt-1 font-medium" role="status">
+          <dd className="mt-1 font-medium">
             {adOneOrchestrationFlags.isEnabled() ? "enabled" : "disabled (default)"}
           </dd>
         </div>
@@ -55,7 +73,7 @@ export function AdOneOrchestrationPanel() {
           <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Live execution
           </dt>
-          <dd className="mt-1 font-medium" role="status">
+          <dd className="mt-1 font-medium">
             {adOneOrchestrationFlags.isLiveExecutionEnabled()
               ? "enabled"
               : "disabled (default)"}
@@ -65,7 +83,7 @@ export function AdOneOrchestrationPanel() {
           <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Kill / pause
           </dt>
-          <dd className="mt-1 font-medium" role="status">
+          <dd className="mt-1 font-medium">
             {kill.killed
               ? `engaged — ${kill.reasons.join("; ")}`
               : durableKills.length > 0
@@ -77,7 +95,7 @@ export function AdOneOrchestrationPanel() {
           <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Queue snapshot
           </dt>
-          <dd className="mt-1 font-medium" role="status">
+          <dd className="mt-1 font-medium">
             {status.jobs.length} jobs · {status.leases.length} leases ·{" "}
             {status.scheduleRequests.filter((s) => s.status === "pending").length}{" "}
             pending schedules
@@ -85,7 +103,12 @@ export function AdOneOrchestrationPanel() {
         </div>
       </dl>
 
-      <div className="overflow-x-auto rounded border">
+      <div
+        className="overflow-x-auto rounded border"
+        role="region"
+        tabIndex={0}
+        aria-label="AD One purpose-domain capabilities table; scroll horizontally if needed"
+      >
         <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
           <caption className="sr-only">
             AD One purpose-domain capabilities with authority and kill state
