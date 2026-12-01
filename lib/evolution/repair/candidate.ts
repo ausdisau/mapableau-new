@@ -6,6 +6,7 @@ import {
 } from "@/lib/config/evolution";
 import { prisma } from "@/lib/prisma";
 
+import { sanitiseUntrustedText } from "../agent/prompt-injection";
 import { evaluateEvolutionGovernance } from "../guardian/governance";
 import { isEvolutionPaused } from "../jobs/control-state";
 import {
@@ -16,7 +17,6 @@ import {
   evaluateCandidatePatchEligibility,
   evaluateDraftPrAllowed,
 } from "../policy/release-controls";
-import { sanitiseUntrustedText } from "../agent/prompt-injection";
 
 export type RepairCandidateResult = {
   status:

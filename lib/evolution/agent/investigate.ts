@@ -5,12 +5,13 @@ import { prisma } from "@/lib/prisma";
 
 import { evaluateEvolutionGovernance } from "../guardian/governance";
 import { isEvolutionPaused } from "../jobs/control-state";
+
+import { sanitiseUntrustedText } from "./prompt-injection";
 import {
   querySearchDeploymentCorrelation,
   querySearchErrorRateByRoute,
   querySearchWorkflowFailures,
 } from "./queries";
-import { sanitiseUntrustedText } from "./prompt-injection";
 
 export type InvestigationResult = {
   findingsCreated: number;

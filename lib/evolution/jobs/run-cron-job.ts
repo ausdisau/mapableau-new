@@ -1,5 +1,4 @@
-import type { EvolutionJobKind } from "@prisma/client";
-import type { Prisma } from "@prisma/client";
+import type { EvolutionJobKind, Prisma } from "@prisma/client";
 
 import { evolutionConfig } from "@/lib/config/evolution";
 

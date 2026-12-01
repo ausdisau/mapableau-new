@@ -25,14 +25,14 @@ export async function runEvolutionAggregation(input?: {
   module?: string;
   lookbackHours?: number;
 }): Promise<AggregateResult> {
-  const module = input?.module ?? "search";
+  const moduleName = input?.module ?? "search";
   const lookbackHours = input?.lookbackHours ?? 24;
   const k = evolutionConfig.aggregationKThreshold;
   const since = new Date(Date.now() - lookbackHours * 3600_000);
 
   const events = await prisma.evolutionTelemetryEvent.findMany({
     where: {
-      module,
+      module: moduleName,
       occurredAt: { gte: since },
     },
     select: {
@@ -70,7 +70,7 @@ export async function runEvolutionAggregation(input?: {
         ? `workflow:${e.workflowOutcome}`
         : `interaction:${e.interactionCategory}`;
     const key = [
-      module,
+      moduleName,
       e.routeTemplate,
       metricKey,
       bucketStart.toISOString(),
@@ -82,7 +82,7 @@ export async function runEvolutionAggregation(input?: {
       existing.count += 1;
     } else {
       acc.set(key, {
-        module,
+        module: moduleName,
         routeTemplate: e.routeTemplate,
         metricKey,
         bucketStart,
