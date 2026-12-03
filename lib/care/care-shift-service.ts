@@ -2,12 +2,12 @@ import { randomUUID } from "crypto";
 
 import { createAuditEvent } from "@/lib/audit/audit-event-service";
 import type { CurrentUser } from "@/lib/auth/current-user";
+import { recordBookingTimelineEvent } from "@/lib/bookings/timeline-service";
+import { syncCalendarForCareShift } from "@/lib/calendar/calendar-service";
 import {
   CareAllocationError,
   executeCareAllocationCommand,
 } from "@/lib/care/allocation";
-import { recordBookingTimelineEvent } from "@/lib/bookings/timeline-service";
-import { syncCalendarForCareShift } from "@/lib/calendar/calendar-service";
 import { prisma } from "@/lib/prisma";
 
 export async function createCareShiftFromRequest(params: {

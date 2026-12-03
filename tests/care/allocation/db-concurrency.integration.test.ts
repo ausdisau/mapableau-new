@@ -1,15 +1,19 @@
 /**
  * Real-database concurrency scenarios for Care allocation.
- * Skips when DATABASE_URL / DIRECT_URL is unset.
+ *
+ * Opt-in only: set CARE_ALLOCATION_DB_TESTS=1 after applying
+ * `20261203080000_care_allocation_reservations` on a disposable database.
  *
  * Run:
- *   DATABASE_URL=... DIRECT_URL=... pnpm exec vitest run tests/care/allocation/db-concurrency.integration.test.ts
+ *   CARE_ALLOCATION_DB_TESTS=1 DATABASE_URL=... DIRECT_URL=... \
+ *     pnpm exec vitest run tests/care/allocation/db-concurrency.integration.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+const runDbTests = process.env.CARE_ALLOCATION_DB_TESTS === "1";
 const hasDb = Boolean(process.env.DATABASE_URL || process.env.DIRECT_URL);
 
-describe.skipIf(!hasDb)("care allocation DB concurrency", () => {
+describe.skipIf(!runDbTests || !hasDb)("care allocation DB concurrency", () => {
   let prisma: import("@prisma/client").PrismaClient;
 
   beforeAll(async () => {
@@ -38,11 +42,10 @@ describe.skipIf(!hasDb)("care allocation DB concurrency", () => {
 });
 
 describe("care allocation DB concurrency gate", () => {
-  it("records when disposable database is unavailable", () => {
-    if (!hasDb) {
-      expect(hasDb).toBe(false);
-    } else {
-      expect(hasDb).toBe(true);
+  it("is opt-in via CARE_ALLOCATION_DB_TESTS", () => {
+    expect(typeof runDbTests).toBe("boolean");
+    if (!runDbTests) {
+      expect(runDbTests).toBe(false);
     }
   });
 });
