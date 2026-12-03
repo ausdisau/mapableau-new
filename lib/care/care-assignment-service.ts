@@ -1,5 +1,3 @@
-import { randomUUID } from "crypto";
-
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { assertProviderOrgAccess } from "@/lib/care/access-control";
 import {
@@ -28,8 +26,9 @@ export async function assignWorkerToCareBooking(params: {
   startAt?: Date;
   endAt?: Date;
   careShiftId?: string;
-  idempotencyKey?: string;
+  idempotencyKey: string;
   expectedShiftRevision?: number;
+  requiredCredentialTypes?: string[];
 }) {
   const booking = await prisma.careBooking.findUnique({
     where: { id: params.careBookingId },
@@ -90,7 +89,8 @@ export async function assignWorkerToCareBooking(params: {
     workerProfileId: params.workerProfileId,
     careBookingId: booking.id,
     expectedShiftRevision: params.expectedShiftRevision,
-    idempotencyKey: params.idempotencyKey ?? randomUUID(),
+    idempotencyKey: params.idempotencyKey,
+    requiredCredentialTypes: params.requiredCredentialTypes ?? [],
     reason: "Manual provider assignment",
   });
 

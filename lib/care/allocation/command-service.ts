@@ -382,7 +382,7 @@ async function confirmReservationInTx(input: {
     organisationId: shift.organisationId,
     tasks: shift.tasks,
     startsAt: shift.startAt,
-    endsAt: shift.endsAt,
+    endsAt: shift.endAt,
     requiredCredentialTypes,
   });
 
@@ -423,7 +423,7 @@ async function confirmReservationInTx(input: {
           revision: { increment: 1 },
           releasedAt: null,
           startsAt: shift.startAt,
-          endsAt: shift.endsAt,
+          endsAt: shift.endAt,
           workerResourceKey: worker.workerResourceKey,
         },
       });
@@ -436,7 +436,7 @@ async function confirmReservationInTx(input: {
           workerResourceKey: worker.workerResourceKey,
           organisationId: shift.organisationId,
           startsAt: shift.startAt,
-          endsAt: shift.endsAt,
+          endsAt: shift.endAt,
           status,
           holdExpiresAt: input.hold ? input.holdExpiresAt : null,
           shiftOfferId: input.shiftOfferId,

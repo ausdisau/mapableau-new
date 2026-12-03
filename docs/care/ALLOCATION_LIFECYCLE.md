@@ -1,8 +1,17 @@
 # Care allocation and shift lifecycle
 
-**Status:** implementation in progress on feature branch; live assignment and external writes remain disabled.  
+**Status:** corrective pass on feature branch; **not** certified for live participant support.  
 **Domain owner:** `lib/care/` (+ `app/api/care/`).  
 **Authoritative command entry:** `executeCareAllocationCommand` in `lib/care/allocation/`.
+
+## Server gates (enforced)
+
+| Env flag | Default | Effect |
+| --- | --- | --- |
+| `CARE_ALLOCATION_MUTATIONS_ENABLED` | unset/`false` | When not `true`, all allocation mutation commands are rejected (`FORBIDDEN` / `ALLOCATION_MUTATIONS_DISABLED`). |
+| `CARE_ALLOCATION_MULTI_WORKER_ENABLED` | unset/`false` | When not `true`, occurrences with `requiredStaffingSlots > 1` cannot be allocated (`PILOT_SINGLE_WORKER_ONLY`). |
+
+Documentation alone is not the control surface — the command service checks these flags.
 
 ## Architecture
 
@@ -10,92 +19,97 @@ MapAble Care owns native rostering. Deputy / RotaWiz / Xero adapters are optiona
 
 ```
 API / recovery callers
-  → care allocation commands (Zod + action permissions)
+  → care allocation commands (Zod + action permissions + mutation gate)
   → Prisma interactive transaction
+      · SELECT … FOR UPDATE on CareShift
+      · receipt lookup before revision check
+      · eligibility (screening, credentials, unavailability, availability windows)
       · staffing slot + CareShiftReservation
       · PostgreSQL exclusion on workerResourceKey
+      · optimistic revision write (updateMany where revision matches)
       · AuditEvent + CareSchedulingCommandReceipt + CloudEventOutbox
-  → post-commit notifications / adapter attempts (disabled in pilot)
+  → post-commit notifications / adapter attempts (disabled unless separately enabled)
 ```
 
-Compatibility projections: `CareShift.workerProfileId` and status mirror the primary confirmed reservation. `CareBookingWorker` remains booking/team affiliation only — not a time reservation.
+Compatibility projections: `CareShift.workerProfileId` mirrors the primary confirmed reservation. `CareBookingWorker` remains booking/team affiliation only — not a time reservation.
 
 ## Commands and permissions
 
-| Command | Who |
-| --- | --- |
-| `propose_allocation` / `confirm_allocation` / `amend_shift` / `cancel_*` / `approve_swap` | Provider scheduler in org scope (or admin) |
-| `accept_offer` / `decline_offer` | Offer’s worker only |
-| `record_attendance` | Assigned worker or provider org |
-| `record_worker_notes` | Assigned worker only (cannot reassign) |
-| Participant offer confirm | Participant or current `care_decision` delegate |
+| Command | Who | Notes |
+| --- | --- | --- |
+| `propose_allocation` | Provider org / admin | Hold only |
+| `confirm_allocation` | Provider org / admin | Allocates reservation; **`workerAcceptanceStatus` stays `pending`** unless a linked offer is already accepted |
+| `accept_offer` / `decline_offer` | Offer’s worker only | Acceptance is the worker decision path |
+| `amend_shift` | Provider org / admin | Resets worker + participant acceptance to pending; opens exception |
+| `cancel_assignment` | Provider org / admin | Releases reservation/slot; **does not cancel the occurrence** |
+| `cancel_occurrence` | Provider org / admin | Cancels the whole support occurrence |
+| `record_attendance` | Assigned worker (any confirmed reservation) or provider | Cancelled occurrence → review exception, no state revive |
+| `record_worker_notes` | Assigned worker only | Cannot reassign |
 
-Caller-supplied roles, tenant IDs, or participant IDs are not trusted. Automated callers must use the same command service with narrow permissions.
+Participant offer confirm remains separate (`executeParticipantOfferConfirm`).
 
 ## Confirmation semantics
 
-Confirmation is a short DB-only transaction that:
+1. Mutation gate + parse + permissions  
+2. Row-lock occurrence (`FOR UPDATE`)  
+3. Replay matching receipt **before** treating revision as stale  
+4. Resolve stable worker identity (`user:<id>` or `worker_profile:<id>`)  
+5. Revalidate eligibility (active, org, screening, high-intensity, credentials, unavailability, availability windows when present)  
+6. Confirm/hold reservation; invalidate competing offers  
+7. Optimistic revision bump; audit + receipt + outbox in the same transaction  
 
-1. Validates actor/action/tenant authority  
-2. Locks the exact occurrence + staffing slot and expected revision  
-3. Resolves stable worker identity (`user:<id>` or `worker_profile:<id>`)  
-4. Rechecks unavailability, overlapping reservations, and hold expiry  
-5. Confirms/holds the reservation and invalidates competing offers  
-6. Writes audit, command receipt, and outbox event atomically  
+Provider allocation and worker acceptance are distinct statuses. A provider may allocate under policy with truthful `pending` acceptance.
 
-External calls happen after commit. Transient serialization failures retry with fresh reads; genuine overlaps / stale offers / expired credentials do not.
+## Cancellation / amendment / attendance
+
+- **Assignment cancel** → release one reservation, reopen slot, open `ASSIGNMENT_CANCELLED` recovery exception; occurrence stays open with staffing deficit.  
+- **Occurrence cancel** → cancel shift + occupying reservations + slots; open `OCCURRENCE_CANCELLED`.  
+- **Material amend** → forbidden for cancelled/completed/approved; resets acceptances; `MATERIAL_TERMS_CHANGED`.  
+- **Offline attendance after cancel** → `OFFLINE_ATTENDANCE_AFTER_CANCEL` exception; shift state unchanged.
+
+## API contract
+
+Assignment and offer-accept endpoints require caller-stable `idempotencyKey`. Booking assignment accepts exact `careShiftId` + optional `expectedShiftRevision`. Admin shift create no longer writes `worker_assigned` without a reservation; optional `workerProfileId` routes through `confirm_allocation` after create.
 
 ## Idempotency
 
 Receipts are scoped by `(organisationId, action, actorUserId, idempotencyKey)` and store an input hash.
 
-- Same key + same input → replay recorded result  
-- Same key + different input → `IDEMPOTENCY_CONFLICT`  
-- Historical replay of a now-cancelled shift is marked `historical`
+- Same key + same input → replay recorded result (even if revision advanced)  
+- Same key + different input → `IDEMPOTENCY_CONFLICT`
 
-## Reservations
+## Reservations and migrations
 
-Occupying states: `held`, `confirmed`. Released via explicit transitions (`cancelled`, `expired`, `replaced`). Hold expiry is reclaimed during allocation and by cleanup — not by a time-dependent unique index predicate alone.
+- `20261203080000_care_allocation_reservations` — tables, exclusion, occurrence uniqueness, outbox leases  
+- `20261203093000_care_allocation_enums_and_backfill` — Prisma enum alignment + legacy assignment backfill (conflicts skipped for remediation)
 
-Group multi-participant delivery is **unsupported** (`GROUP_DELIVERY_UNSUPPORTED`). Two workers / one participant uses two staffing slots.
+Occupying states: `held`, `confirmed`. Remediation (read-only): `pnpm exec tsx scripts/care/remediate-allocation-overlaps.ts`.
 
-## Recurrence and timezone
+Group multi-participant delivery remains **unsupported**. Multi-worker single participant requires `CARE_ALLOCATION_MULTI_WORKER_ENABLED=true`.
 
-Occurrences are generated from local wall-clock + stored IANA timezone (`Australia/Sydney` default). DST gaps and folds are rejected (`SKIPPED_LOCAL_TIME` / `AMBIGUOUS_LOCAL_TIME`). Overnight shifts roll the end to the next local day. Occurrence identity is unique on `(recurringScheduleId, occurrenceDate)`. Recurring rows do not set `CareShift.bookingId`.
+## Recurrence and series amend
+
+Occurrences use stored IANA timezone. DST gaps/folds are rejected. Series amend scopes preserve each occurrence’s local calendar date and apply wall-clock time-of-day changes; completed/approved history is skipped; schedule `startTimeLocal`/`endTimeLocal` update for `this_and_following` / `whole_series`.
 
 ## Notifications and integrations
 
-`CloudEventOutbox` is authoritative. Claim uses expiring leases + ownership tokens. Memory integration outbox is scaffolding only.
+`CloudEventOutbox` uses expiring leases + ownership tokens. Adapters must not report `ok: true` without remote IDs. Dry-run returns `ok: false` with `state: dry_run`.
 
-Adapters return explicit states: `disabled`, `not_configured`, `not_implemented`, `dry_run`, `pending`, `acknowledged`, `unknown`, `requires_review`. `ok: true` requires remote acknowledgement identifiers. Live external writes stay disabled.
+## Supervised-pilot checklist (proposed)
 
-A failed notification opens an exception; it does not undo a valid allocation.
+Still **proposed** until evidenced against a disposable migrated DB and authenticated preview journeys:
 
-## Exceptions
-
-`CareSchedulingException` holds occurrence, reason, urgency, responsible org/owner, deadline, next action, and resolution history. Covers unfilled shifts, missed responses, stale eligibility, late check-ins, failed notifications, and partner-sync uncertainty.
-
-## Migration / remediation
-
-Migration: `prisma/migrations/20261203080000_care_allocation_reservations`.  
-Remediation (read-only): `pnpm exec tsx scripts/care/remediate-allocation-overlaps.ts`.  
-Do not fabricate consent/acceptance during backfill; mark `requires_review`.
+- Competing assign / accept / cancel races  
+- Retry receipt replay  
+- Credential change after offer  
+- Assignment cancel leaves occurrence open  
+- Offline attendance after cancel → review  
+- DST boundary series  
+- Outbox lease recovery  
+- Explicit `CARE_ALLOCATION_MUTATIONS_ENABLED=true` on the preview environment only  
 
 ## Rollback
 
-1. Keep feature flags off (`MAPABLE_AUTOMATIC_ASSIGNMENT_ENABLED`, Deputy/Xero live, scheduler mutation publishers).  
-2. Stop routing new writers to commands only if a severe defect appears — prefer forward fix.  
-3. Do not drop reservation tables while active commitments exist.  
-4. Exclusion constraint can be deferred on shared DBs until remediation findings are cleared.
-
-## Supervised-pilot checklist (proposed targets)
-
-- Zero confirmed shifts without required authority, approvals, and reservation  
-- Zero unresolved invalid overlaps within verified scheduling coverage  
-- Every material change has actor, reason, version, and outcome  
-- Communication dispatch and acknowledgement measured separately  
-- Every urgent exception has an owner and response deadline  
-- Participant decisions recorded wherever required  
-- Delivered / late / cancelled / missed services reported with clear denominators  
-
-Label these as **proposed** until evidenced in a supervised pilot.
+1. Leave `CARE_ALLOCATION_MUTATIONS_ENABLED` unset/false.  
+2. Prefer forward fix over dropping reservation tables while commitments exist.  
+3. Clear remediation overlaps before relying on exclusion against shared data.

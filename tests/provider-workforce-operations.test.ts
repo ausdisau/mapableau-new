@@ -167,11 +167,16 @@ describe("provider workforce operations", () => {
     const result = await workerAcceptShiftOffer({
       offerId: "offer-1",
       workerUserId: "user-worker-1",
+      idempotencyKey: "idem-worker-accept-1",
     });
     expect(result.offerId).toBe("offer-1");
     expect(executeCareAllocationCommand).toHaveBeenCalledWith(
       expect.objectContaining({ id: "user-worker-1" }),
-      expect.objectContaining({ type: "accept_offer", offerId: "offer-1" }),
+      expect.objectContaining({
+        type: "accept_offer",
+        offerId: "offer-1",
+        idempotencyKey: "idem-worker-accept-1",
+      }),
     );
   });
 });

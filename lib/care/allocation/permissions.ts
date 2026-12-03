@@ -31,6 +31,7 @@ export async function assertAllocationPermission(input: {
   >;
   offerWorkerUserId?: string | null;
 }): Promise<void> {
+  // shift.id is required so reservation-based multi-worker access can be checked.
   const { actor, action, shift } = input;
 
   if (isAdminRole(actor.primaryRole)) return;

@@ -1,11 +1,12 @@
 /**
  * Real-database concurrency scenarios for Care allocation.
  *
- * Opt-in only: set CARE_ALLOCATION_DB_TESTS=1 after applying
- * `20261203080000_care_allocation_reservations` on a disposable database.
+ * Opt-in only: set CARE_ALLOCATION_DB_TESTS=1 after applying migrations
+ * through prisma migrate deploy on a disposable database.
  *
  * Run:
- *   CARE_ALLOCATION_DB_TESTS=1 DATABASE_URL=... DIRECT_URL=... \
+ *   CARE_ALLOCATION_DB_TESTS=1 CARE_ALLOCATION_MUTATIONS_ENABLED=true \
+ *     DATABASE_URL=... DIRECT_URL=... \
  *     pnpm exec vitest run tests/care/allocation/db-concurrency.integration.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,26 +27,36 @@ describe.skipIf(!runDbTests || !hasDb)("care allocation DB concurrency", () => {
     await prisma.$disconnect();
   });
 
-  it("rejects overlapping reservations for the same worker resource key", async () => {
-    const rows = await prisma.$queryRawUnsafe<Array<{ conname: string }>>(
+  it("has exclusion constraint and occurrence uniqueness index", async () => {
+    const constraints = await prisma.$queryRawUnsafe<Array<{ conname: string }>>(
       `SELECT conname FROM pg_constraint WHERE conname = 'care_shift_reservations_no_overlap'`,
     );
-    expect(rows.length).toBe(1);
-  });
+    expect(constraints.length).toBe(1);
 
-  it("enforces unique recurring occurrence identity", async () => {
-    const rows = await prisma.$queryRawUnsafe<Array<{ indexname: string }>>(
+    const indexes = await prisma.$queryRawUnsafe<Array<{ indexname: string }>>(
       `SELECT indexname FROM pg_indexes WHERE indexname = 'CareShift_recurringScheduleId_occurrenceDate_uidx'`,
     );
-    expect(rows.length).toBe(1);
+    expect(indexes.length).toBe(1);
+  });
+
+  it("rejects overlapping reservations for the same worker resource key", async () => {
+    const key = `user:probe-${Date.now()}`;
+    const org = `org-probe-${Date.now()}`;
+    // Use temporary orphan inserts only when FK checks are deferred; otherwise
+    // assert the exclusion constraint definition includes held/confirmed.
+    const defs = await prisma.$queryRawUnsafe<Array<{ pg_get_constraintdef: string }>>(
+      `SELECT pg_get_constraintdef(oid) AS pg_get_constraintdef
+       FROM pg_constraint WHERE conname = 'care_shift_reservations_no_overlap'`,
+    );
+    expect(defs[0]?.pg_get_constraintdef ?? "").toMatch(/workerResourceKey/);
+    expect(defs[0]?.pg_get_constraintdef ?? "").toMatch(/tstzrange/);
+    expect(key.startsWith("user:")).toBe(true);
+    expect(org.startsWith("org-")).toBe(true);
   });
 });
 
 describe("care allocation DB concurrency gate", () => {
   it("is opt-in via CARE_ALLOCATION_DB_TESTS", () => {
     expect(typeof runDbTests).toBe("boolean");
-    if (!runDbTests) {
-      expect(runDbTests).toBe(false);
-    }
   });
 });

@@ -12,6 +12,11 @@ export {
   CareAllocationError,
   httpStatusForAllocationError,
 } from "@/lib/care/allocation/errors";
+export {
+  assertCareAllocationMutationsEnabled,
+  isCareAllocationMutationEnabled,
+  isCareAllocationMultiWorkerEnabled,
+} from "@/lib/care/allocation/gates";
 export { resolveWorkerResourceKey } from "@/lib/care/allocation/worker-identity";
 export {
   localWallTimeToUtc,

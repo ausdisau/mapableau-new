@@ -54,9 +54,21 @@ export async function assertCanViewCareRequest(
 
 export async function assertWorkerAssignedToShift(
   user: CurrentUser,
-  shift: Pick<CareShift, "workerProfileId">
+  shift: Pick<CareShift, "id" | "workerProfileId">
 ): Promise<void> {
   if (isAdminRole(user.primaryRole)) return;
+
+  // Prefer reservation membership so non-primary assigned workers can act.
+  const reserved = await prisma.careShiftReservation.findFirst({
+    where: {
+      careShiftId: shift.id,
+      status: { in: ["held", "confirmed"] },
+      workerProfile: { userId: user.id },
+    },
+    select: { id: true },
+  });
+  if (reserved) return;
+
   if (!shift.workerProfileId) {
     throw new CareAccessError("Shift has no assigned worker");
   }

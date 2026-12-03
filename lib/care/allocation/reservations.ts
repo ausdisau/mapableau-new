@@ -101,6 +101,9 @@ export async function loadWorkerProfileOrThrow(
       organisationId: true,
       active: true,
       displayName: true,
+      verificationStatus: true,
+      workerScreeningStatus: true,
+      highIntensityCompetencyVerified: true,
     },
   });
   if (!profile || !profile.active) {
@@ -110,6 +113,17 @@ export async function loadWorkerProfileOrThrow(
     ...profile,
     workerResourceKey: resolveWorkerResourceKey(profile),
   };
+}
+
+/** Row-lock the shift so competing lifecycle commands serialize. */
+export async function lockCareShiftForUpdate(
+  tx: Prisma.TransactionClient,
+  careShiftId: string,
+): Promise<void> {
+  await tx.$queryRawUnsafe(
+    `SELECT id FROM "CareShift" WHERE id = $1 FOR UPDATE`,
+    careShiftId,
+  );
 }
 
 export function isTransientPrismaError(error: unknown): boolean {

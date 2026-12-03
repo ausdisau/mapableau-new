@@ -241,7 +241,7 @@ export async function workerAcceptShiftOffer(input: {
   offerId: string;
   workerUserId: string;
   actor?: CurrentUser;
-  idempotencyKey?: string;
+  idempotencyKey: string;
   expectedShiftRevision?: number;
 }) {
   const actor: CurrentUser =
@@ -261,7 +261,7 @@ export async function workerAcceptShiftOffer(input: {
     type: "accept_offer",
     offerId: input.offerId,
     expectedShiftRevision: input.expectedShiftRevision,
-    idempotencyKey: input.idempotencyKey ?? randomUUID(),
+    idempotencyKey: input.idempotencyKey,
   });
 
   return {

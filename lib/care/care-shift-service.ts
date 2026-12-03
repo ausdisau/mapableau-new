@@ -33,6 +33,16 @@ export async function createCareShiftFromRequest(params: {
     ? null
     : (request.bookingId ?? null);
 
+  // Worker commitments must go through allocation commands — never invent a
+  // worker_assigned row without a CareShiftReservation.
+  if (params.workerProfileId) {
+    throw new CareAllocationError(
+      "createCareShiftFromRequest no longer accepts workerProfileId; allocate via confirm_allocation after create",
+      "VALIDATION",
+      { reasonCode: "DIRECT_ASSIGNMENT_DISABLED" },
+    );
+  }
+
   const shift = await prisma.careShift.create({
     data: {
       careRequestId: params.careRequestId,
@@ -40,7 +50,7 @@ export async function createCareShiftFromRequest(params: {
       bookingId,
       participantId: request.participantId,
       organisationId: params.organisationId,
-      workerProfileId: params.workerProfileId,
+      workerProfileId: null,
       startAt: params.startAt,
       endAt: params.endAt,
       location: params.location ?? request.address,
@@ -48,7 +58,8 @@ export async function createCareShiftFromRequest(params: {
       accessRequirementsSnapshot: request.accessRequirementsSummary
         ? { summary: request.accessRequirementsSummary }
         : {},
-      status: params.workerProfileId ? "worker_assigned" : "scheduled",
+      status: "scheduled",
+      workerAcceptanceStatus: "pending",
       recurringScheduleId: params.recurringScheduleId,
       occurrenceDate: params.occurrenceDate,
       requiredStaffingSlots: params.requiredStaffingSlots ?? 1,

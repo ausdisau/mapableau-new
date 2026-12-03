@@ -37,7 +37,11 @@ export const createCareShiftSchema = z.object({
   startAt: z.string().datetime(),
   endAt: z.string().datetime(),
   location: z.string().optional(),
+  /** Optional; assignment always goes through allocation commands after create. */
   workerProfileId: z.string().optional(),
+  idempotencyKey: z.string().min(8).max(128).optional(),
+  expectedShiftRevision: z.number().int().positive().optional(),
+  requiredCredentialTypes: z.array(z.string()).optional(),
 });
 
 export const assignCareProviderSchema = z.object({
@@ -53,6 +57,10 @@ export const assignCareWorkerSchema = z.object({
   workerProfileId: z.string(),
   startAt: z.string().datetime().optional(),
   endAt: z.string().datetime().optional(),
+  careShiftId: z.string().min(1).optional(),
+  idempotencyKey: z.string().min(8).max(128),
+  expectedShiftRevision: z.number().int().positive().optional(),
+  requiredCredentialTypes: z.array(z.string()).optional(),
 });
 
 export const createCareServiceLogSchema = z.object({
