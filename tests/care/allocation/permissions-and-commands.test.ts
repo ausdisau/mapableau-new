@@ -12,7 +12,9 @@ vi.mock("@/lib/platform/event-outbox-service", () => ({
 vi.mock("@/lib/prisma", () => {
   const careShift = {
     findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
   };
   const careStaffingSlot = {
     upsert: vi.fn(),
@@ -45,6 +47,13 @@ vi.mock("@/lib/prisma", () => {
   const workerProfile = {
     findUnique: vi.fn(),
   };
+  const availabilityWindow = {
+    count: vi.fn(),
+    findFirst: vi.fn(),
+  };
+  const workerCredentialEvidence = {
+    findMany: vi.fn(),
+  };
   const workerUnavailabilityBlock = {
     findFirst: vi.fn(),
   };
@@ -75,6 +84,9 @@ vi.mock("@/lib/prisma", () => {
     careRosterAssignment,
     enterpriseProviderWorkspace,
     tenant,
+    availabilityWindow,
+    workerCredentialEvidence,
+    $queryRawUnsafe: vi.fn(),
     auditEvent: { create: vi.fn() },
   };
   return {
@@ -137,6 +149,7 @@ const shift = {
 
 describe("care allocation commands and permissions", () => {
   beforeEach(() => {
+    vi.stubEnv("CARE_ALLOCATION_MUTATIONS_ENABLED", "true");
     vi.clearAllMocks();
     vi.mocked(prisma.careShift.findUnique).mockResolvedValue(shift as never);
     vi.mocked(prisma.careSchedulingCommandReceipt.findUnique).mockResolvedValue(
@@ -148,7 +161,17 @@ describe("care allocation commands and permissions", () => {
       organisationId: "org-1",
       active: true,
       displayName: "Worker",
+      verificationStatus: "verified",
+      workerScreeningStatus: "verified",
+      highIntensityCompetencyVerified: true,
     } as never);
+    vi.mocked(prisma.availabilityWindow.count).mockResolvedValue(0);
+    vi.mocked(prisma.workerCredentialEvidence.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.careShift.updateMany).mockResolvedValue({ count: 1 });
+    vi.mocked(prisma.careShift.findUniqueOrThrow).mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        ({ ...shift, id: where.id }) as never,
+    );
     vi.mocked(prisma.careShiftReservation.findMany).mockResolvedValue([]);
     vi.mocked(prisma.careShiftReservation.findFirst).mockResolvedValue(null);
     vi.mocked(prisma.workerUnavailabilityBlock.findFirst).mockResolvedValue(

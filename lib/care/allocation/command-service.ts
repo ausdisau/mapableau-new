@@ -8,20 +8,23 @@ import {
   careAllocationCommandSchema,
   type CareAllocationCommand,
 } from "@/lib/care/allocation/commands";
+import { assertWorkerEligibleForAllocation } from "@/lib/care/allocation/eligibility";
+import { CareAllocationError } from "@/lib/care/allocation/errors";
 import {
-  CareAllocationError,
-} from "@/lib/care/allocation/errors";
+  assertCareAllocationMutationsEnabled,
+  isCareAllocationMultiWorkerEnabled,
+} from "@/lib/care/allocation/gates";
 import { hashCommandInput, hashMaterialTerms } from "@/lib/care/allocation/material-terms";
 import {
   assertAllocationPermission,
   assertParticipantDecisionPermission,
 } from "@/lib/care/allocation/permissions";
 import {
-  assertNoUnavailabilityConflict,
   ensurePrimaryStaffingSlot,
   isOverlapConstraintError,
   isTransientPrismaError,
   loadWorkerProfileOrThrow,
+  lockCareShiftForUpdate,
   reclaimExpiredHolds,
 } from "@/lib/care/allocation/reservations";
 import { resolveTenantIdForOrganisation } from "@/lib/care/allocation/tenant";
@@ -29,6 +32,18 @@ import { appendCloudEvent } from "@/lib/platform/event-outbox-service";
 import { prisma } from "@/lib/prisma";
 
 const MAX_TX_RETRIES = 3;
+
+const ASSIGNABLE_FOR_CHECK_IN = new Set([
+  "worker_assigned",
+  "confirmed",
+  "worker_en_route",
+]);
+
+const AMEND_FORBIDDEN_STATUSES = new Set([
+  "cancelled",
+  "completed",
+  "approved",
+]);
 
 type CommandResult = {
   ok: true;
@@ -62,6 +77,13 @@ async function loadShiftOrThrow(
   return shift;
 }
 
+async function reloadShift(
+  tx: Prisma.TransactionClient,
+  careShiftId: string,
+): Promise<CareShift> {
+  return tx.careShift.findUniqueOrThrow({ where: { id: careShiftId } });
+}
+
 function assertExpectedRevision(
   shift: { id: string; revision: number; status: string },
   expected?: number,
@@ -73,6 +95,50 @@ function assertExpectedRevision(
       { expected, actual: shift.revision },
     );
   }
+}
+
+async function optimisticShiftUpdate(
+  tx: Prisma.TransactionClient,
+  shift: { id: string; revision: number },
+  data: Prisma.CareShiftUpdateManyMutationInput,
+): Promise<CareShift> {
+  const updated = await tx.careShift.updateMany({
+    where: { id: shift.id, revision: shift.revision },
+    data: {
+      ...data,
+      revision: { increment: 1 },
+    },
+  });
+  if (updated.count !== 1) {
+    throw new CareAllocationError(
+      "Shift revision mismatch",
+      "STALE_VERSION",
+      { expected: shift.revision },
+    );
+  }
+  return reloadShift(tx, shift.id);
+}
+
+async function allRequiredStaffingSlotsFilled(
+  tx: Prisma.TransactionClient,
+  careShiftId: string,
+): Promise<boolean> {
+  const requiredSlots = await tx.careStaffingSlot.findMany({
+    where: { careShiftId, required: true },
+    select: { status: true },
+  });
+  if (requiredSlots.length > 0) {
+    return requiredSlots.every((slot) => slot.status === "filled");
+  }
+  const shift = await tx.careShift.findUnique({
+    where: { id: careShiftId },
+    select: { requiredStaffingSlots: true },
+  });
+  const requiredCount = shift?.requiredStaffingSlots ?? 1;
+  const confirmedCount = await tx.careShiftReservation.count({
+    where: { careShiftId, status: "confirmed" },
+  });
+  return confirmedCount >= requiredCount;
 }
 
 async function findReceipt(
@@ -214,6 +280,60 @@ async function invalidateOutstandingOffers(
   });
 }
 
+async function resolveReservationToRelease(
+  tx: Prisma.TransactionClient,
+  shift: Awaited<ReturnType<typeof loadShiftOrThrow>>,
+  reservationId?: string,
+) {
+  if (reservationId) {
+    const targeted = await tx.careShiftReservation.findFirst({
+      where: {
+        id: reservationId,
+        careShiftId: shift.id,
+        status: { in: ["held", "confirmed"] },
+      },
+      include: { staffingSlot: true },
+    });
+    if (!targeted) {
+      throw new CareAllocationError("Reservation not found", "NOT_FOUND");
+    }
+    return targeted;
+  }
+
+  const primarySlot = await tx.careStaffingSlot.findFirst({
+    where: { careShiftId: shift.id, slotIndex: 0 },
+  });
+  if (primarySlot) {
+    const onPrimary = await tx.careShiftReservation.findFirst({
+      where: {
+        staffingSlotId: primarySlot.id,
+        status: { in: ["held", "confirmed"] },
+      },
+      include: { staffingSlot: true },
+      orderBy: { createdAt: "desc" },
+    });
+    if (onPrimary) return onPrimary;
+  }
+
+  if (shift.workerProfileId) {
+    const forWorker = await tx.careShiftReservation.findFirst({
+      where: {
+        careShiftId: shift.id,
+        workerProfileId: shift.workerProfileId,
+        status: { in: ["held", "confirmed"] },
+      },
+      include: { staffingSlot: true },
+      orderBy: { createdAt: "desc" },
+    });
+    if (forWorker) return forWorker;
+  }
+
+  throw new CareAllocationError(
+    "No active assignment reservation to cancel",
+    "INVALID_STATE",
+  );
+}
+
 async function confirmReservationInTx(input: {
   tx: Prisma.TransactionClient;
   actor: CurrentUser;
@@ -225,31 +345,45 @@ async function confirmReservationInTx(input: {
   hold?: boolean;
   holdExpiresAt?: Date;
   evidenceStatus?: string;
+  workerAcceptance: "pending" | "accepted";
+  requiredCredentialTypes?: string[];
+  markOccurrenceAssigned?: boolean;
 }): Promise<{ reservationId: string; shift: CareShift }> {
-  const { tx, shift } = input;
+  const {
+    tx,
+    shift,
+    markOccurrenceAssigned = true,
+    requiredCredentialTypes = [],
+  } = input;
+
   if (shift.status === "cancelled") {
     throw new CareAllocationError(
       "Cannot allocate a cancelled occurrence",
       "INVALID_STATE",
     );
   }
-  if (shift.requiredStaffingSlots > 1 && shift.participantId) {
-    // Multi-participant group delivery is unsupported; multi-worker single participant is OK.
+  if (
+    shift.requiredStaffingSlots > 1 &&
+    !isCareAllocationMultiWorkerEnabled()
+  ) {
+    throw new CareAllocationError(
+      "Multi-worker occurrences are disabled for this pilot",
+      "UNSUPPORTED",
+      { reasonCode: "PILOT_SINGLE_WORKER_ONLY" },
+    );
   }
 
   await reclaimExpiredHolds(tx, shift.id);
   const worker = await loadWorkerProfileOrThrow(tx, input.workerProfileId);
-  if (worker.organisationId !== shift.organisationId) {
-    throw new CareAllocationError(
-      "Worker is outside provider organisational scope",
-      "FORBIDDEN",
-    );
-  }
-  await assertNoUnavailabilityConflict({
+
+  await assertWorkerEligibleForAllocation({
     tx,
-    workerProfileId: worker.id,
+    worker,
+    organisationId: shift.organisationId,
+    tasks: shift.tasks,
     startsAt: shift.startAt,
-    endsAt: shift.endAt,
+    endsAt: shift.endsAt,
+    requiredCredentialTypes,
   });
 
   const slot = input.staffingSlotId
@@ -289,7 +423,7 @@ async function confirmReservationInTx(input: {
           revision: { increment: 1 },
           releasedAt: null,
           startsAt: shift.startAt,
-          endsAt: shift.endAt,
+          endsAt: shift.endsAt,
           workerResourceKey: worker.workerResourceKey,
         },
       });
@@ -302,7 +436,7 @@ async function confirmReservationInTx(input: {
           workerResourceKey: worker.workerResourceKey,
           organisationId: shift.organisationId,
           startsAt: shift.startAt,
-          endsAt: shift.endAt,
+          endsAt: shift.endsAt,
           status,
           holdExpiresAt: input.hold ? input.holdExpiresAt : null,
           shiftOfferId: input.shiftOfferId,
@@ -330,17 +464,24 @@ async function confirmReservationInTx(input: {
     data: { status: input.hold ? "held" : "filled" },
   });
 
-  const updatedShift = await tx.careShift.update({
-    where: { id: shift.id },
-    data: {
-      workerProfileId: slot.slotIndex === 0 ? worker.id : shift.workerProfileId,
-      status: input.hold ? shift.status : "worker_assigned",
-      workerAcceptanceStatus: input.hold
-        ? shift.workerAcceptanceStatus
-        : "accepted",
-      revision: { increment: 1 },
-    },
-  });
+  const allRequiredFilled = await allRequiredStaffingSlotsFilled(tx, shift.id);
+
+  const shiftPatch: Prisma.CareShiftUpdateManyMutationInput = {
+    workerProfileId:
+      slot.slotIndex === 0 ? worker.id : shift.workerProfileId,
+  };
+  if (!input.hold) {
+    shiftPatch.workerAcceptanceStatus = input.workerAcceptance;
+    if (
+      markOccurrenceAssigned &&
+      allRequiredFilled &&
+      shift.status !== "checked_in"
+    ) {
+      shiftPatch.status = "worker_assigned";
+    }
+  }
+
+  const updatedShift = await optimisticShiftUpdate(tx, shift, shiftPatch);
 
   if (!input.hold) {
     await invalidateOutstandingOffers(tx, shift.id, input.shiftOfferId);
@@ -355,6 +496,7 @@ async function executeInTransaction(
   inputHash: string,
 ): Promise<CommandResult> {
   return prisma.$transaction(async (tx) => {
+    // Unit tests mock prisma.$transaction with a bare tx object; include $queryRawUnsafe there.
     if (command.type === "accept_offer" || command.type === "decline_offer") {
       const offer = await tx.shiftOffer.findUnique({
         where: { id: command.offerId },
@@ -366,14 +508,9 @@ async function executeInTransaction(
       if (!offer) {
         throw new CareAllocationError("Shift offer not found", "NOT_FOUND");
       }
+
+      await lockCareShiftForUpdate(tx, offer.careShiftId);
       const shift = await loadShiftOrThrow(tx, offer.careShiftId);
-      assertExpectedRevision(shift, command.expectedShiftRevision);
-      await assertAllocationPermission({
-        actor,
-        action: command.type,
-        shift,
-        offerWorkerUserId: offer.workerProfile.userId,
-      });
 
       const receipt = await findReceipt(tx, {
         organisationId: shift.organisationId,
@@ -389,9 +526,19 @@ async function executeInTransaction(
           );
         }
         const result = receipt.resultJson as unknown as CommandResult;
-        const historical = shift.status === "cancelled" || shift.revision !== (result.shift?.revision ?? shift.revision);
+        const historical =
+          shift.status === "cancelled" ||
+          shift.revision !== (result.shift?.revision ?? shift.revision);
         return { ...result, replayed: true, historical };
       }
+
+      assertExpectedRevision(shift, command.expectedShiftRevision);
+      await assertAllocationPermission({
+        actor,
+        action: command.type,
+        shift,
+        offerWorkerUserId: offer.workerProfile.userId,
+      });
 
       if (offer.workerProfile.userId !== actor.id) {
         throw new CareAllocationError(
@@ -452,7 +599,6 @@ async function executeInTransaction(
         return result;
       }
 
-      // accept_offer — recheck material terms + eligibility state
       const materialHash = hashMaterialTerms({
         careShiftId: shift.id,
         organisationId: shift.organisationId,
@@ -501,6 +647,8 @@ async function executeInTransaction(
         slotIndex: 0,
         shiftOfferId: offer.id,
         evidenceStatus: "worker_accepted",
+        workerAcceptance: "accepted",
+        requiredCredentialTypes: [],
       });
 
       const result: CommandResult = {
@@ -550,13 +698,8 @@ async function executeInTransaction(
       return result;
     }
 
+    await lockCareShiftForUpdate(tx, command.careShiftId);
     const shift = await loadShiftOrThrow(tx, command.careShiftId);
-    assertExpectedRevision(shift, command.expectedShiftRevision);
-    await assertAllocationPermission({
-      actor,
-      action: command.type,
-      shift,
-    });
 
     const receipt = await findReceipt(tx, {
       organisationId: shift.organisationId,
@@ -586,6 +729,13 @@ async function executeInTransaction(
       };
     }
 
+    assertExpectedRevision(shift, command.expectedShiftRevision);
+    await assertAllocationPermission({
+      actor,
+      action: command.type,
+      shift,
+    });
+
     switch (command.type) {
       case "propose_allocation": {
         const confirmed = await confirmReservationInTx({
@@ -598,6 +748,8 @@ async function executeInTransaction(
           hold: true,
           holdExpiresAt: command.holdExpiresAt,
           evidenceStatus: "proposed",
+          workerAcceptance: "pending",
+          requiredCredentialTypes: command.requiredCredentialTypes,
         });
         const result: CommandResult = {
           ok: true,
@@ -630,6 +782,17 @@ async function executeInTransaction(
         return result;
       }
       case "confirm_allocation": {
+        let workerAcceptance: "pending" | "accepted" = "pending";
+        if (command.shiftOfferId) {
+          const linkedOffer = await tx.shiftOffer.findUnique({
+            where: { id: command.shiftOfferId },
+            select: { status: true },
+          });
+          if (linkedOffer?.status === "accepted") {
+            workerAcceptance = "accepted";
+          }
+        }
+
         const confirmed = await confirmReservationInTx({
           tx,
           actor,
@@ -639,6 +802,8 @@ async function executeInTransaction(
           slotIndex: command.slotIndex,
           shiftOfferId: command.shiftOfferId,
           evidenceStatus: "provider_confirmed",
+          workerAcceptance,
+          requiredCredentialTypes: command.requiredCredentialTypes,
         });
 
         if (command.careBookingId || shift.careBookingId) {
@@ -716,10 +881,11 @@ async function executeInTransaction(
         return result;
       }
       case "amend_shift": {
-        if (shift.status === "cancelled") {
+        if (AMEND_FORBIDDEN_STATUSES.has(shift.status)) {
           throw new CareAllocationError(
-            "Cannot amend a cancelled occurrence",
+            "Cannot amend shift in current status",
             "INVALID_STATE",
+            { status: shift.status },
           );
         }
         const startAt = command.startAt ?? shift.startAt;
@@ -730,18 +896,17 @@ async function executeInTransaction(
             "VALIDATION",
           );
         }
-        const updated = await tx.careShift.update({
-          where: { id: shift.id },
-          data: {
-            startAt,
-            endAt,
-            location: command.location ?? shift.location,
-            tasks: (command.tasks as Prisma.InputJsonValue) ?? shift.tasks,
-            accessRequirementsSnapshot:
-              (command.accessRequirementsSnapshot as Prisma.InputJsonValue) ??
-              shift.accessRequirementsSnapshot,
-            revision: { increment: 1 },
-          },
+        const updated = await optimisticShiftUpdate(tx, shift, {
+          startAt,
+          endAt,
+          location: command.location ?? shift.location,
+          tasks:
+            (command.tasks as Prisma.InputJsonValue | undefined) ?? shift.tasks,
+          accessRequirementsSnapshot:
+            (command.accessRequirementsSnapshot as Prisma.InputJsonValue | undefined) ??
+            shift.accessRequirementsSnapshot,
+          workerAcceptanceStatus: "pending",
+          participantApprovalStatus: "pending",
         });
         await invalidateOutstandingOffers(tx, shift.id);
         await tx.careShiftReservation.updateMany({
@@ -797,7 +962,124 @@ async function executeInTransaction(
         });
         return result;
       }
-      case "cancel_assignment":
+      case "cancel_assignment": {
+        if (shift.status === "cancelled") {
+          throw new CareAllocationError(
+            "Occurrence already cancelled",
+            "INVALID_STATE",
+          );
+        }
+
+        const toRelease = await resolveReservationToRelease(
+          tx,
+          shift,
+          command.reservationId,
+        );
+        const releasedWorkerId = toRelease.workerProfileId;
+        const wasPrimaryWorker =
+          shift.workerProfileId === releasedWorkerId ||
+          toRelease.staffingSlot.slotIndex === 0;
+
+        await tx.careShiftReservation.update({
+          where: { id: toRelease.id },
+          data: { status: "cancelled", releasedAt: new Date() },
+        });
+        await tx.careStaffingSlot.update({
+          where: { id: toRelease.staffingSlotId },
+          data: { status: "required" },
+        });
+
+        const remainingConfirmed = await tx.careShiftReservation.findMany({
+          where: { careShiftId: shift.id, status: "confirmed" },
+          include: { staffingSlot: true },
+        });
+
+        const shiftPatch: Prisma.CareShiftUpdateManyMutationInput = {};
+        if (remainingConfirmed.length === 0) {
+          shiftPatch.workerProfileId = null;
+          if (shift.status === "worker_assigned") {
+            shiftPatch.status = "scheduled";
+          }
+        } else if (wasPrimaryWorker) {
+          const primaryRemaining = remainingConfirmed.find(
+            (row) => row.staffingSlot.slotIndex === 0,
+          );
+          shiftPatch.workerProfileId =
+            primaryRemaining?.workerProfileId ??
+            remainingConfirmed[0]?.workerProfileId ??
+            null;
+        }
+
+        const updated =
+          Object.keys(shiftPatch).length > 0
+            ? await optimisticShiftUpdate(tx, shift, shiftPatch)
+            : shift;
+
+        const exception = await openSchedulingException(tx, {
+          careShiftId: shift.id,
+          organisationId: shift.organisationId,
+          participantId: shift.participantId,
+          reasonCode: "ASSIGNMENT_CANCELLED",
+          urgency: "urgent",
+          nextAction: "Open owned recovery workflow; do not auto-substitute",
+          evidence: {
+            reason: command.reason,
+            reservationId: toRelease.id,
+            staffingDeficit: true,
+            transportAutoCancelled: false,
+          },
+          ownerUserId: actor.id,
+          deadlineAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+        });
+
+        const result: CommandResult = {
+          ok: true,
+          action: command.type,
+          careShiftId: shift.id,
+          shift: updated,
+          exceptionId: exception.id,
+          message:
+            "Assignment released. Connected Transport is not auto-cancelled.",
+        };
+        await writeReceipt(tx, {
+          organisationId: shift.organisationId,
+          actorUserId: actor.id,
+          action: command.type,
+          idempotencyKey: command.idempotencyKey,
+          inputHash,
+          careShiftId: shift.id,
+          resultStatus: "ok",
+          resultJson: result,
+        });
+        await createAuditEvent({
+          tx,
+          actorUserId: actor.id,
+          actorRole: actor.primaryRole,
+          action: "care_shift.assignment_cancelled",
+          entityType: "CareShift",
+          entityId: shift.id,
+          organisationId: shift.organisationId,
+          participantId: shift.participantId,
+          metadata: {
+            reservationId: toRelease.id,
+            exceptionId: exception.id,
+            transportAutoCancelled: false,
+            recoveryRequired: true,
+          },
+        });
+        await enqueueAllocationEvent(tx, {
+          organisationId: shift.organisationId,
+          participantId: shift.participantId,
+          careShiftId: shift.id,
+          eventType: "care.allocation.assignment_cancelled",
+          missionId: shift.missionId,
+          payload: {
+            exceptionId: exception.id,
+            reservationId: toRelease.id,
+          },
+        });
+        return result;
+      }
       case "cancel_occurrence": {
         if (shift.status === "cancelled") {
           throw new CareAllocationError(
@@ -816,21 +1098,13 @@ async function executeInTransaction(
           where: {
             careShiftId: shift.id,
             status: { in: ["held", "confirmed"] },
-            ...(command.type === "cancel_assignment" && command.reservationId
-              ? { id: command.reservationId }
-              : {}),
           },
           data: { status: "cancelled", releasedAt: new Date() },
         });
         await invalidateOutstandingOffers(tx, shift.id);
-        const updated = await tx.careShift.update({
-          where: { id: shift.id },
-          data: {
-            status: "cancelled",
-            workerProfileId:
-              command.type === "cancel_occurrence" ? null : shift.workerProfileId,
-            revision: { increment: 1 },
-          },
+        const updated = await optimisticShiftUpdate(tx, shift, {
+          status: "cancelled",
+          workerProfileId: null,
         });
         await tx.careStaffingSlot.updateMany({
           where: { careShiftId: shift.id },
@@ -840,10 +1114,7 @@ async function executeInTransaction(
           careShiftId: shift.id,
           organisationId: shift.organisationId,
           participantId: shift.participantId,
-          reasonCode:
-            command.type === "cancel_occurrence"
-              ? "OCCURRENCE_CANCELLED"
-              : "ASSIGNMENT_CANCELLED",
+          reasonCode: "OCCURRENCE_CANCELLED",
           urgency: "urgent",
           nextAction: "Open owned recovery workflow; do not auto-substitute",
           evidence: {
@@ -936,23 +1207,74 @@ async function executeInTransaction(
         return result;
       }
       case "record_attendance": {
-        if (!shift.workerProfileId) {
+        if (shift.status === "cancelled") {
+          const exception = await openSchedulingException(tx, {
+            careShiftId: shift.id,
+            organisationId: shift.organisationId,
+            participantId: shift.participantId,
+            reasonCode: "OFFLINE_ATTENDANCE_AFTER_CANCEL",
+            urgency: "high",
+            nextAction: "Review offline attendance recorded after cancellation",
+            evidence: {
+              attendanceAction: command.attendanceAction,
+              deviceRecordedAt: command.deviceRecordedAt?.toISOString() ?? null,
+            },
+            ownerUserId: actor.id,
+          });
+          const result: CommandResult = {
+            ok: true,
+            action: command.type,
+            careShiftId: shift.id,
+            exceptionId: exception.id,
+            message:
+              "Attendance sent to review (occurrence was cancelled); exception opened for coordinator follow-up",
+          };
+          await writeReceipt(tx, {
+            organisationId: shift.organisationId,
+            actorUserId: actor.id,
+            action: command.type,
+            idempotencyKey: command.idempotencyKey,
+            inputHash,
+            careShiftId: shift.id,
+            resultStatus: "ok",
+            resultJson: result,
+          });
+          return result;
+        }
+
+        const confirmedReservation = await tx.careShiftReservation.findFirst({
+          where: {
+            careShiftId: shift.id,
+            status: "confirmed",
+            ...(actor.primaryRole === "support_worker"
+              ? { workerProfile: { userId: actor.id } }
+              : {}),
+          },
+          select: { id: true },
+        });
+        if (!confirmedReservation) {
           throw new CareAllocationError(
-            "Cannot record attendance without an assigned worker",
+            actor.primaryRole === "support_worker"
+              ? "Worker has no confirmed reservation for this occurrence"
+              : "Cannot record attendance without a confirmed worker reservation",
             "INVALID_STATE",
           );
         }
+
         const serverReceiptAt = new Date();
         if (command.attendanceAction === "check_in") {
-          const updated = await tx.careShift.update({
-            where: { id: shift.id },
-            data: {
-              status: "checked_in",
-              checkInTime: command.deviceRecordedAt ?? serverReceiptAt,
-              checkInLatPlaceholder: command.latPlaceholder,
-              checkInLngPlaceholder: command.lngPlaceholder,
-              revision: { increment: 1 },
-            },
+          if (!ASSIGNABLE_FOR_CHECK_IN.has(shift.status)) {
+            throw new CareAllocationError(
+              "Check-in is not allowed in the current shift status",
+              "INVALID_STATE",
+              { status: shift.status },
+            );
+          }
+          const updated = await optimisticShiftUpdate(tx, shift, {
+            status: "checked_in",
+            checkInTime: command.deviceRecordedAt ?? serverReceiptAt,
+            checkInLatPlaceholder: command.latPlaceholder,
+            checkInLngPlaceholder: command.lngPlaceholder,
           });
           const result: CommandResult = {
             ok: true,
@@ -971,11 +1293,7 @@ async function executeInTransaction(
             inputHash,
             careShiftId: shift.id,
             resultStatus: "ok",
-            resultJson: {
-              ...result,
-              // Keep device/server times in receipt for offline conflict review.
-              // Not part of CommandResult type surface for clients.
-            } as CommandResult,
+            resultJson: result,
           });
           await createAuditEvent({
             tx,
@@ -993,13 +1311,17 @@ async function executeInTransaction(
           });
           return result;
         }
-        const updated = await tx.careShift.update({
-          where: { id: shift.id },
-          data: {
-            status: "awaiting_participant_approval",
-            checkOutTime: command.deviceRecordedAt ?? serverReceiptAt,
-            revision: { increment: 1 },
-          },
+
+        if (shift.status !== "checked_in") {
+          throw new CareAllocationError(
+            "Check-out requires an active check-in",
+            "INVALID_STATE",
+            { status: shift.status },
+          );
+        }
+        const updated = await optimisticShiftUpdate(tx, shift, {
+          status: "awaiting_participant_approval",
+          checkOutTime: command.deviceRecordedAt ?? serverReceiptAt,
         });
         const result: CommandResult = {
           ok: true,
@@ -1075,7 +1397,7 @@ async function executeInTransaction(
       default: {
         const _exhaustive: never = command;
         throw new CareAllocationError(
-          `Unhandled command ${( _exhaustive as { type: string }).type}`,
+          `Unhandled command ${(_exhaustive as { type: string }).type}`,
           "UNSUPPORTED",
         );
       }
@@ -1096,6 +1418,7 @@ export async function executeCareAllocationCommand(
       issues: parsed.error.issues,
     });
   }
+  assertCareAllocationMutationsEnabled();
   const command = parsed.data;
   const inputHash = hashCommandInput(command);
 
