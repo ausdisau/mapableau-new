@@ -4,6 +4,8 @@
  * Cancelling a materialised shift must not auto-cancel connected Transport (PR5).
  */
 
+import { randomUUID } from "crypto";
+
 import { createAuditEvent } from "@/lib/audit/audit-event-service";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { isAdminRole } from "@/lib/auth/roles";
@@ -11,6 +13,13 @@ import {
   CareAccessError,
   assertProviderOrgAccess,
 } from "@/lib/care/access-control";
+import {
+  CareAllocationError,
+  dateKeyInTimeZone,
+  executeCareAllocationCommand,
+  localWallTimeToUtc,
+  parseHhMm,
+} from "@/lib/care/allocation";
 import { amendAccessibleServiceAgreement } from "@/lib/care/care-agreement-service";
 import { createCareShiftFromRequest } from "@/lib/care/care-shift-service";
 import { isCareRecurringSchedulesEnabled } from "@/lib/config/care-recurring";
@@ -47,9 +56,11 @@ async function assertBookingAccess(
 }
 
 function parseTimeLocal(value: string): { hours: number; minutes: number } {
-  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
-  if (!m) throw new Error("INVALID_TIME");
-  return { hours: Number(m[1]), minutes: Number(m[2]) };
+  try {
+    return parseHhMm(value);
+  } catch {
+    throw new Error("INVALID_TIME");
+  }
 }
 
 function toView(row: {
@@ -255,13 +266,18 @@ export async function addCareScheduleException(input: {
 
 /**
  * Materialise upcoming shifts for an active schedule within a horizon (days).
- * Idempotent per (scheduleId, occurrenceDate).
+ * Uses stored IANA timezone. Rejects DST gaps/folds instead of guessing.
+ * Idempotent per (scheduleId, occurrenceDate) — DB unique enforces races.
  */
 export async function materialiseCareScheduleOccurrences(input: {
   scheduleId: string;
   actor: CurrentUser;
   horizonDays?: number;
-}): Promise<{ createdShiftIds: string[]; skippedDates: string[] }> {
+}): Promise<{
+  createdShiftIds: string[];
+  skippedDates: string[];
+  rejectedDates: Array<{ date: string; code: string; message: string }>;
+}> {
   assertFlag();
   const horizon = Math.min(Math.max(input.horizonDays ?? 14, 1), 60);
   const schedule = await prisma.careRecurringSchedule.findUnique({
@@ -281,11 +297,21 @@ export async function materialiseCareScheduleOccurrences(input: {
     throw e;
   }
 
+  const timeZone = schedule.timezone || "Australia/Sydney";
   const startParts = parseTimeLocal(schedule.startTimeLocal);
   const endParts = parseTimeLocal(schedule.endTimeLocal);
   const existing = new Set(
     schedule.shifts
-      .map((s) => (s.occurrenceDate ? dateKeyUTC(s.occurrenceDate) : null))
+      .map((s) =>
+        s.occurrenceDate
+          ? dateKeyInTimeZone(
+              new Date(
+                `${s.occurrenceDate.toISOString().slice(0, 10)}T12:00:00.000Z`,
+              ),
+              "UTC",
+            )
+          : null,
+      )
       .filter((x): x is string => Boolean(x)),
   );
   const exceptionsByDate = new Map(
@@ -294,6 +320,8 @@ export async function materialiseCareScheduleOccurrences(input: {
 
   const createdShiftIds: string[] = [];
   const skippedDates: string[] = [];
+  const rejectedDates: Array<{ date: string; code: string; message: string }> =
+    [];
   const cursor = new Date(schedule.effectiveFrom);
   cursor.setUTCHours(0, 0, 0, 0);
   const end = new Date();
@@ -320,10 +348,7 @@ export async function materialiseCareScheduleOccurrences(input: {
       if (lastWeekStart) weekIndex += 1;
       lastWeekStart = weekStart;
     }
-    if (
-      schedule.frequency === "fortnightly" &&
-      weekIndex % 2 === 1
-    ) {
+    if (schedule.frequency === "fortnightly" && weekIndex % 2 === 1) {
       continue;
     }
     if (!schedule.byWeekday.includes(isoWeekday(d))) continue;
@@ -338,63 +363,121 @@ export async function materialiseCareScheduleOccurrences(input: {
       continue;
     }
 
-    let startAt = new Date(
-      Date.UTC(
-        d.getUTCFullYear(),
-        d.getUTCMonth(),
-        d.getUTCDate(),
-        startParts.hours,
-        startParts.minutes,
-        0,
-        0,
-      ),
-    );
-    let endAt = new Date(
-      Date.UTC(
-        d.getUTCFullYear(),
-        d.getUTCMonth(),
-        d.getUTCDate(),
-        endParts.hours,
-        endParts.minutes,
-        0,
-        0,
-      ),
-    );
-    if (exception?.type === "reschedule" && exception.newStartAt && exception.newEndAt) {
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+
+    let startAt: Date;
+    let endAt: Date;
+    if (
+      exception?.type === "reschedule" &&
+      exception.newStartAt &&
+      exception.newEndAt
+    ) {
       startAt = exception.newStartAt;
       endAt = exception.newEndAt;
+    } else {
+      const startResult = localWallTimeToUtc({
+        year,
+        month,
+        day,
+        hour: startParts.hours,
+        minute: startParts.minutes,
+        timeZone,
+      });
+      if (!startResult.ok) {
+        rejectedDates.push({
+          date: key,
+          code: startResult.code,
+          message: startResult.message,
+        });
+        continue;
+      }
+      const endResult = localWallTimeToUtc({
+        year,
+        month,
+        day,
+        hour: endParts.hours,
+        minute: endParts.minutes,
+        timeZone,
+      });
+      if (!endResult.ok) {
+        rejectedDates.push({
+          date: key,
+          code: endResult.code,
+          message: endResult.message,
+        });
+        continue;
+      }
+      startAt = startResult.instant;
+      endAt = endResult.instant;
+      // Overnight: local end earlier than start → roll end to next calendar day.
+      if (endAt <= startAt) {
+        const next = localWallTimeToUtc({
+          year,
+          month,
+          day: day + 1,
+          hour: endParts.hours,
+          minute: endParts.minutes,
+          timeZone,
+        });
+        if (!next.ok) {
+          rejectedDates.push({
+            date: key,
+            code: next.code,
+            message: next.message,
+          });
+          continue;
+        }
+        endAt = next.instant;
+      }
     }
 
-    const shift = await createCareShiftFromRequest({
-      careRequestId: schedule.careBooking.careRequestId,
-      organisationId: schedule.organisationId,
-      startAt,
-      endAt,
-      location: schedule.careBooking.location ?? undefined,
-      careBookingId: schedule.careBookingId,
-      createdById: input.actor.id,
-      recurringScheduleId: schedule.id,
-      occurrenceDate: new Date(`${key}T00:00:00.000Z`),
-    });
-    createdShiftIds.push(shift.id);
-    existing.add(key);
+    try {
+      const shift = await createCareShiftFromRequest({
+        careRequestId: schedule.careBooking.careRequestId,
+        organisationId: schedule.organisationId,
+        startAt,
+        endAt,
+        location: schedule.careBooking.location ?? undefined,
+        careBookingId: schedule.careBookingId,
+        createdById: input.actor.id,
+        recurringScheduleId: schedule.id,
+        occurrenceDate: new Date(`${key}T00:00:00.000Z`),
+      });
+      createdShiftIds.push(shift.id);
+      existing.add(key);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        message.includes("CareShift_recurringScheduleId_occurrenceDate_uidx") ||
+        message.includes("Unique constraint")
+      ) {
+        skippedDates.push(key);
+        existing.add(key);
+        continue;
+      }
+      throw error;
+    }
   }
 
-  return { createdShiftIds, skippedDates };
+  return { createdShiftIds, skippedDates, rejectedDates };
 }
 
 /**
- * Record a shift cancellation with recovery hook.
+ * Record a shift cancellation with recovery hook via allocation commands.
  * Does NOT cancel connected Transport — Continuity owns that (PR5).
  */
 export async function cancelCareShiftWithRecoveryHook(input: {
   careShiftId: string;
   actor: CurrentUser;
   reason: string;
+  idempotencyKey?: string;
 }): Promise<{
   shiftId: string;
   status: string;
   cancellationId: string;
+  exceptionId?: string;
   transportAutoCancelled: false;
   recoveryHint: string;
 }> {
@@ -412,41 +495,33 @@ export async function cancelCareShiftWithRecoveryHook(input: {
     throw e;
   }
 
-  const cancellation = await prisma.careShiftCancellation.create({
-    data: {
-      careShiftId: shift.id,
+  try {
+    const result = await executeCareAllocationCommand(input.actor, {
+      type: "cancel_occurrence",
+      careShiftId: input.careShiftId,
       reason: input.reason,
-      cancelledById: input.actor.id,
-    },
-  });
-
-  await prisma.careShift.update({
-    where: { id: shift.id },
-    data: { status: "cancelled" },
-  });
-
-  await createAuditEvent({
-    actorUserId: input.actor.id,
-    action: "care_shift.cancelled",
-    entityType: "CareShift",
-    entityId: shift.id,
-    organisationId: shift.organisationId,
-    participantId: shift.participantId,
-    metadata: {
-      cancellationId: cancellation.id,
+      idempotencyKey: input.idempotencyKey ?? randomUUID(),
+    });
+    const cancellation = await prisma.careShiftCancellation.findFirst({
+      where: { careShiftId: input.careShiftId },
+      orderBy: { cancelledAt: "desc" },
+    });
+    return {
+      shiftId: input.careShiftId,
+      status: result.shift?.status ?? "cancelled",
+      cancellationId: cancellation?.id ?? "unknown",
+      exceptionId: result.exceptionId,
       transportAutoCancelled: false,
-      recoveryRequired: true,
-    },
-  });
-
-  return {
-    shiftId: shift.id,
-    status: "cancelled",
-    cancellationId: cancellation.id,
-    transportAutoCancelled: false,
-    recoveryHint:
-      "Care cancellation recorded. Connected Transport is not auto-cancelled; participant-controlled recovery is required.",
-  };
+      recoveryHint:
+        result.message ??
+        "Care cancellation recorded. Connected Transport is not auto-cancelled; participant-controlled recovery is required.",
+    };
+  } catch (error) {
+    if (error instanceof CareAllocationError) {
+      throw new Error(error.code);
+    }
+    throw error;
+  }
 }
 
 export async function listCareRecurringSchedulesForBooking(

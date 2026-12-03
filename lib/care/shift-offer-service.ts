@@ -1,8 +1,14 @@
-import { createHash } from "crypto";
+import { randomUUID } from "crypto";
 
 import { assertOrganisationAccess } from "@/lib/api/phase3-scope";
 import { createAuditEvent } from "@/lib/audit/audit-event-service";
 import type { CurrentUser } from "@/lib/auth/current-user";
+import {
+  executeCareAllocationCommand,
+  executeParticipantOfferConfirm,
+  hashMaterialTerms,
+} from "@/lib/care/allocation";
+import { resolveWorkerResourceKey } from "@/lib/care/allocation/worker-identity";
 import { assertWorkerEvidenceEligible } from "@/lib/care/worker-eligibility";
 import { providerWorkforceConfig } from "@/lib/config/provider-workforce";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +31,10 @@ function timeValue(date: Date) {
   });
 }
 
+/**
+ * Availability and conflict checks resolve linked profiles to a stable resource key
+ * so one person cannot accept overlapping work via multiple org profiles.
+ */
 export async function checkWorkerAvailability(input: {
   workerProfileId: string;
   startAt: Date;
@@ -38,40 +48,86 @@ export async function checkWorkerAvailability(input: {
   ) {
     throw new Error("WORKER_MATCHING_DISABLED");
   }
-  const [window, conflict] = await Promise.all([
-    prisma.availabilityWindow.findFirst({
-      where: {
-        workerProfileId: input.workerProfileId,
-        active: true,
-        dayOfWeek: dayName(input.startAt) as
-          | "MONDAY"
-          | "TUESDAY"
-          | "WEDNESDAY"
-          | "THURSDAY"
-          | "FRIDAY"
-          | "SATURDAY"
-          | "SUNDAY",
-        startTime: { lte: timeValue(input.startAt) },
-        endTime: { gte: timeValue(input.endAt) },
-        effectiveFrom: { lte: input.startAt },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: input.endAt } }],
-      },
-    }),
-    prisma.careShift.findFirst({
-      where: {
-        workerProfileId: input.workerProfileId,
-        id: input.excludeShiftId ? { not: input.excludeShiftId } : undefined,
-        status: { notIn: ["cancelled", "completed"] },
-        startAt: { lt: input.endAt },
-        endAt: { gt: input.startAt },
-      },
-    }),
-  ]);
+
+  const profile = await prisma.workerProfile.findUnique({
+    where: { id: input.workerProfileId },
+    select: { id: true, userId: true },
+  });
+  if (!profile) {
+    return {
+      available: false,
+      reasonCodes: ["WORKER_NOT_FOUND"],
+    };
+  }
+  const resourceKey = resolveWorkerResourceKey(profile);
+
+  const linkedProfileIds = profile.userId
+    ? (
+        await prisma.workerProfile.findMany({
+          where: { userId: profile.userId, active: true },
+          select: { id: true },
+        })
+      ).map((p) => p.id)
+    : [profile.id];
+
+  const [window, conflictShift, conflictReservation, unavailability] =
+    await Promise.all([
+      prisma.availabilityWindow.findFirst({
+        where: {
+          workerProfileId: input.workerProfileId,
+          active: true,
+          dayOfWeek: dayName(input.startAt) as
+            | "MONDAY"
+            | "TUESDAY"
+            | "WEDNESDAY"
+            | "THURSDAY"
+            | "FRIDAY"
+            | "SATURDAY"
+            | "SUNDAY",
+          startTime: { lte: timeValue(input.startAt) },
+          endTime: { gte: timeValue(input.endAt) },
+          effectiveFrom: { lte: input.startAt },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: input.endAt } }],
+        },
+      }),
+      prisma.careShift.findFirst({
+        where: {
+          workerProfileId: { in: linkedProfileIds },
+          id: input.excludeShiftId ? { not: input.excludeShiftId } : undefined,
+          status: { notIn: ["cancelled", "completed"] },
+          startAt: { lt: input.endAt },
+          endAt: { gt: input.startAt },
+        },
+      }),
+      prisma.careShiftReservation.findFirst({
+        where: {
+          workerResourceKey: resourceKey,
+          status: { in: ["held", "confirmed"] },
+          careShiftId: input.excludeShiftId
+            ? { not: input.excludeShiftId }
+            : undefined,
+          startsAt: { lt: input.endAt },
+          endsAt: { gt: input.startAt },
+        },
+      }),
+      prisma.workerUnavailabilityBlock.findFirst({
+        where: {
+          workerProfileId: { in: linkedProfileIds },
+          active: true,
+          startsAt: { lt: input.endAt },
+          endsAt: { gt: input.startAt },
+        },
+      }),
+    ]);
+
   return {
-    available: Boolean(window) && !conflict,
+    available: Boolean(window) && !conflictShift && !conflictReservation && !unavailability,
     reasonCodes: [
       ...(!window ? ["WORKER_AVAILABILITY_MISSING"] : []),
-      ...(conflict ? ["WORKER_SCHEDULING_CONFLICT"] : []),
+      ...(conflictShift || conflictReservation
+        ? ["WORKER_SCHEDULING_CONFLICT"]
+        : []),
+      ...(unavailability ? ["WORKER_UNAVAILABLE"] : []),
     ],
   };
 }
@@ -88,6 +144,9 @@ export async function createShiftOffer(input: {
     where: { id: input.careShiftId },
   });
   if (!shift) throw new Error("SHIFT_NOT_FOUND");
+  if (shift.status === "cancelled") {
+    throw new Error("SHIFT_CANCELLED");
+  }
   await assertOrganisationAccess(
     input.actor,
     shift.organisationId,
@@ -106,16 +165,22 @@ export async function createShiftOffer(input: {
   if (!availability.available) {
     throw new Error(availability.reasonCodes[0] ?? "WORKER_UNAVAILABLE");
   }
-  const payloadHash = createHash("sha256")
-    .update(
-      JSON.stringify({
-        careShiftId: shift.id,
-        workerProfileId: input.workerProfileId,
-        participantId: shift.participantId,
-        missionId: shift.missionId,
-      }),
-    )
-    .digest("hex");
+
+  const payloadHash = hashMaterialTerms({
+    careShiftId: shift.id,
+    organisationId: shift.organisationId,
+    participantId: shift.participantId,
+    workerProfileId: input.workerProfileId,
+    startAt: shift.startAt.toISOString(),
+    endAt: shift.endAt.toISOString(),
+    location: shift.location,
+    tasks: shift.tasks,
+    accessRequirementsSnapshot: shift.accessRequirementsSnapshot,
+    staffingSlotIndex: 0,
+    requiredStaffingSlots: shift.requiredStaffingSlots ?? 1,
+    revision: shift.revision ?? 1,
+  });
+
   const offer = await prisma.shiftOffer.upsert({
     where: { idempotencyKey: input.idempotencyKey },
     create: {
@@ -140,6 +205,7 @@ export async function createShiftOffer(input: {
     metadata: {
       missionId: shift.missionId,
       workerProfileId: input.workerProfileId,
+      payloadHash,
     },
   });
   return offer;
@@ -148,71 +214,60 @@ export async function createShiftOffer(input: {
 export async function participantConfirmShiftOffer(input: {
   offerId: string;
   participantId: string;
+  actor?: CurrentUser;
+  idempotencyKey?: string;
 }) {
-  const result = await prisma.shiftOffer.updateMany({
-    where: {
-      id: input.offerId,
-      participantId: input.participantId,
-      status: "awaiting_participant",
-      expiresAt: { gt: new Date() },
-    },
-    data: {
-      status: "awaiting_worker",
-      participantConfirmedAt: new Date(),
-    },
-  });
-  if (result.count !== 1) throw new Error("SHIFT_OFFER_CONFIRMATION_INVALID");
-  await createAuditEvent({
-    actorUserId: input.participantId,
-    participantId: input.participantId,
-    action: "care.shift_offer.participant_confirmed",
-    entityType: "ShiftOffer",
-    entityId: input.offerId,
+  const actor: CurrentUser =
+    input.actor ??
+    ({
+      id: input.participantId,
+      email: "",
+      name: "",
+      phone: null,
+      timezone: "Australia/Sydney",
+      locale: "en-AU",
+      primaryRole: "participant",
+      roles: ["participant"],
+    } as CurrentUser);
+
+  await executeParticipantOfferConfirm({
+    actor,
+    offerId: input.offerId,
+    idempotencyKey: input.idempotencyKey ?? randomUUID(),
   });
 }
 
 export async function workerAcceptShiftOffer(input: {
   offerId: string;
   workerUserId: string;
+  actor?: CurrentUser;
+  idempotencyKey?: string;
+  expectedShiftRevision?: number;
 }) {
-  const result = await prisma.$transaction(async (tx) => {
-    const offer = await tx.shiftOffer.findFirst({
-      where: {
-        id: input.offerId,
-        status: "awaiting_worker",
-        expiresAt: { gt: new Date() },
-        workerProfile: { userId: input.workerUserId, active: true },
-      },
-      include: { careShift: true },
-    });
-    if (!offer) throw new Error("SHIFT_OFFER_ACCEPTANCE_INVALID");
-    const claimed = await tx.shiftOffer.updateMany({
-      where: { id: offer.id, status: "awaiting_worker" },
-      data: { status: "accepted", workerRespondedAt: new Date() },
-    });
-    if (claimed.count !== 1) throw new Error("SHIFT_OFFER_ALREADY_USED");
-    const shift = await tx.careShift.update({
-      where: { id: offer.careShiftId },
-      data: {
-        workerProfileId: offer.workerProfileId,
-        status: "worker_assigned",
-        workerAcceptanceStatus: "accepted",
-        participantApprovalStatus: "approved",
-      },
-    });
-    return { offerId: offer.id, shift };
+  const actor: CurrentUser =
+    input.actor ??
+    ({
+      id: input.workerUserId,
+      email: "",
+      name: "",
+      phone: null,
+      timezone: "Australia/Sydney",
+      locale: "en-AU",
+      primaryRole: "support_worker",
+      roles: ["support_worker"],
+    } as CurrentUser);
+
+  const result = await executeCareAllocationCommand(actor, {
+    type: "accept_offer",
+    offerId: input.offerId,
+    expectedShiftRevision: input.expectedShiftRevision,
+    idempotencyKey: input.idempotencyKey ?? randomUUID(),
   });
-  await createAuditEvent({
-    actorUserId: input.workerUserId,
-    participantId: result.shift.participantId,
-    organisationId: result.shift.organisationId,
-    action: "care.shift_offer.worker_accepted",
-    entityType: "ShiftOffer",
-    entityId: input.offerId,
-    metadata: {
-      careShiftId: result.shift.id,
-      missionId: result.shift.missionId,
-    },
-  });
-  return result;
+
+  return {
+    offerId: result.offerId ?? input.offerId,
+    shift: result.shift!,
+    reservationId: result.reservationId,
+    replayed: result.replayed,
+  };
 }
