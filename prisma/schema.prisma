@@ -1838,10 +1838,17 @@ model CareShift {
   backupRecovery          BackupShiftRecovery?
   recurringScheduleId     String?
   recurringSchedule       CareRecurringSchedule? @relation(fields: [recurringScheduleId], references: [id], onDelete: SetNull)
-  occurrenceDate          DateTime?
+  occurrenceDate          DateTime?       @db.Date
   missionId               String?
   mission                 CareOSMission? @relation(fields: [missionId], references: [id], onDelete: SetNull)
   workerAcceptanceStatus  String         @default("pending")
+  revision                Int            @default(1)
+  requiredStaffingSlots   Int            @default(1)
+
+  staffingSlots           CareStaffingSlot[]
+  reservations            CareShiftReservation[]
+  schedulingExceptions    CareSchedulingException[]
+  shiftOffers             ShiftOffer[]
 
   @@index([participantId, status])
   @@index([organisationId])
@@ -1849,7 +1856,6 @@ model CareShift {
   @@index([careBookingId])
   @@index([recurringScheduleId, occurrenceDate])
   @@index([missionId])
-  shiftOffers ShiftOffer[]
 }
 
 model CareBooking {
@@ -2208,6 +2214,8 @@ model WorkerProfile {
   competencyEvidence WorkerCompetencyEvidence[]
   credentialEvidence WorkerCredentialEvidence[]
   equipmentEvidence WorkerEquipmentEvidence[]
+  careShiftReservations CareShiftReservation[]
+  unavailabilityBlocks WorkerUnavailabilityBlock[]
 }
 
 enum WorkerOrganisationInviteStatus {
@@ -13080,12 +13088,17 @@ model CloudEventOutbox {
   nextAttemptAt  DateTime?
   lastError      String?
   deadLetteredAt DateTime?
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
+  ownershipToken String?
+  reviewStatus   String?
   createdAt      DateTime @default(now())
 
   @@index([publishedAt, nextAttemptAt])
   @@index([tenantId, topic, occurredAt])
   @@index([correlationId])
   @@index([missionId, occurredAt])
+  @@index([leaseExpiresAt, publishedAt])
   @@map("cloud_event_outbox")
 }
 
@@ -14980,6 +14993,155 @@ model ServiceAccount {
 
   @@index([apiClientId])
   @@map("service_accounts")
+}
+
+enum CareStaffingSlotStatus {
+  required
+  held
+  filled
+  cancelled
+}
+
+enum CareReservationStatus {
+  held
+  confirmed
+  cancelled
+  expired
+  replaced
+}
+
+enum CareSchedulingExceptionUrgency {
+  low
+  normal
+  high
+  urgent
+}
+
+enum CareSchedulingExceptionStatus {
+  open
+  in_progress
+  waiting_external
+  resolved
+  cancelled
+}
+
+/// Required staffing capacity for a CareShift occurrence.
+model CareStaffingSlot {
+  id           String                 @id @default(cuid())
+  careShiftId  String
+  careShift    CareShift              @relation(fields: [careShiftId], references: [id], onDelete: Cascade)
+  slotIndex    Int
+  role         String                 @default("support_worker")
+  required     Boolean                @default(true)
+  status       CareStaffingSlotStatus @default(required)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  reservations CareShiftReservation[]
+
+  @@unique([careShiftId, slotIndex])
+  @@index([careShiftId, status])
+  @@map("care_staffing_slots")
+}
+
+/// Occurrence-level worker commitment / reservation. Booking membership is not a reservation.
+model CareShiftReservation {
+  id                 String                 @id @default(cuid())
+  careShiftId        String
+  careShift          CareShift              @relation(fields: [careShiftId], references: [id], onDelete: Cascade)
+  staffingSlotId     String
+  staffingSlot       CareStaffingSlot       @relation(fields: [staffingSlotId], references: [id], onDelete: Cascade)
+  workerProfileId    String
+  workerProfile      WorkerProfile          @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  /// Stable person/resource identity: user:<userId> or worker_profile:<profileId>
+  workerResourceKey  String
+  organisationId     String
+  startsAt           DateTime
+  endsAt             DateTime
+  status             CareReservationStatus  @default(held)
+  holdExpiresAt      DateTime?
+  shiftOfferId       String?
+  approvalRefsJson   Json                   @default("{}")
+  evidenceStatus     String                 @default("requires_review")
+  revision           Int                    @default(1)
+  releasedAt         DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  @@index([careShiftId, status])
+  @@index([staffingSlotId, status])
+  @@index([workerResourceKey, startsAt, endsAt])
+  @@index([workerProfileId, status])
+  @@index([organisationId, status])
+  @@map("care_shift_reservations")
+}
+
+/// Dated absence / availability exception (complements weekly AvailabilityWindow).
+model WorkerUnavailabilityBlock {
+  id              String        @id @default(cuid())
+  workerProfileId String
+  workerProfile   WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  organisationId  String
+  startsAt        DateTime
+  endsAt          DateTime
+  timezone        String        @default("Australia/Sydney")
+  reason          String?
+  source          String        @default("manual")
+  active          Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([workerProfileId, startsAt, endsAt])
+  @@index([organisationId, active])
+  @@map("worker_unavailability_blocks")
+}
+
+/// Durable idempotency receipts for Care allocation lifecycle commands.
+model CareSchedulingCommandReceipt {
+  id             String   @id @default(cuid())
+  organisationId String
+  actorUserId    String
+  action         String
+  idempotencyKey String
+  inputHash      String
+  careShiftId    String?
+  resultStatus   String
+  resultJson     Json?
+  errorCode      String?
+  createdAt      DateTime @default(now())
+  completedAt    DateTime?
+
+  @@unique([organisationId, action, actorUserId, idempotencyKey])
+  @@index([careShiftId, createdAt])
+  @@index([organisationId, createdAt])
+  @@map("care_scheduling_command_receipts")
+}
+
+/// Owned recovery / exception queue for allocation and delivery failures.
+model CareSchedulingException {
+  id                   String                         @id @default(cuid())
+  careShiftId          String?
+  careShift            CareShift?                     @relation(fields: [careShiftId], references: [id], onDelete: SetNull)
+  organisationId       String
+  participantId        String?
+  reasonCode           String
+  urgency              CareSchedulingExceptionUrgency @default(normal)
+  status               CareSchedulingExceptionStatus  @default(open)
+  evidenceJson         Json                           @default("{}")
+  responsibleOrgId     String?
+  ownerUserId          String?
+  deadlineAt           DateTime?
+  nextAction           String?
+  resolutionHistoryJson Json                          @default("[]")
+  createdAt            DateTime                       @default(now())
+  updatedAt            DateTime                       @updatedAt
+  resolvedAt           DateTime?
+
+  @@index([organisationId, status, urgency])
+  @@index([careShiftId, status])
+  @@index([ownerUserId, status])
+  @@index([deadlineAt, status])
+  @@map("care_scheduling_exceptions")
 }
 
 model ShiftOffer {

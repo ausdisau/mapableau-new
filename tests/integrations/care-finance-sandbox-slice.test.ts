@@ -59,8 +59,15 @@ describe("care finance sandbox slice", () => {
       xeroAccountCode: "200",
       xeroTaxType: "OUTPUT",
     });
-    expect(result.stages.deputy.status).toBe("draft_unpublished");
-    expect(result.stages.xero.status).toBe("draft_accrec");
+    // Dry-run / not_implemented adapters must not claim external success.
+    expect(result.stages.deputy.status).toBe("dry_run");
+    expect(result.stages.xero.status).toBe("dry_run");
+    expect(result.humanReviewRequired.some((h) => h.startsWith("deputy:"))).toBe(
+      true,
+    );
+    expect(result.humanReviewRequired.some((h) => h.startsWith("xero:"))).toBe(
+      true,
+    );
     expect(result.stages.collection.status).toBe("stripe_flag_off");
     expect(result.productionClaim).toBe("none");
   });

@@ -13,6 +13,8 @@ export default defineConfig({
       // Dedicated encryption in unit tests; never use session secrets.
       MAPABLE_ALLOW_DEV_ENCRYPTION_FALLBACK: "true",
       MAPABLE_REQUIRE_ADMIN_BREAK_GLASS: "false",
+      // Allocation mutation gate defaults OFF in deployed environments.
+      CARE_ALLOCATION_MUTATIONS_ENABLED: "true",
     },
   },
   resolve: {

@@ -91,6 +91,6 @@ The draft author did not run a full local Next.js build because GitHub connector
 
 ## Next implementation increment
 
-Design and test atomic worker reservations, verified worker availability/affiliations, rights-based approvals, timezone-correct recurring Care and separately consented Transport coordination. Only after these gates pass, consider server-authorised read-only Socket.IO notifications with durable event IDs and reconnect resync.
+Authoritative Care allocation commands, DB-enforced reservations, timezone-correct recurrence and lease-based outbox work live under `docs/care/ALLOCATION_LIFECYCLE.md` and `lib/care/allocation/`. This scheduler UI remains read-only: all assignment/lifecycle mutations must go through those commands. Live assignment, autonomous rostering, Deputy publish and Xero live writes stay disabled.
 
 **Release decision:** GO for draft review and isolated read-only preview; NO-GO for live care assignment, automated rostering, real billing, NDIS claims or production release.

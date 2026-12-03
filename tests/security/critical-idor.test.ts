@@ -31,6 +31,9 @@ vi.mock("@/lib/prisma", () => ({
     driverProfile: {
       findFirst: vi.fn().mockResolvedValue({ id: "driver-1" }),
     },
+    careShiftReservation: {
+      findFirst: vi.fn().mockResolvedValue({ id: "res-1" }),
+    },
   },
 }));
 
@@ -79,6 +82,7 @@ const worker: CurrentUser = {
 };
 
 const shift = {
+  id: "shift-1",
   participantId: "participant-1",
   organisationId: "org-allowed",
   workerProfileId: "worker-profile-1",

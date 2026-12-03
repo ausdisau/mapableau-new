@@ -26,7 +26,8 @@ const memory: IntegrationOutboxRecord[] = [];
 
 /**
  * In-process outbox scaffold (flags default off / dry-run).
- * Durable Prisma outbox tables land with Deputy/Xero adapter PRs.
+ * Operational Care allocation events must use CloudEventOutbox
+ * (`appendCloudEvent` / lease claim APIs). This memory list is scaffolding only.
  */
 export function enqueueIntegrationOutbox(input: {
   provider: IntegrationOutboxRecord["provider"];

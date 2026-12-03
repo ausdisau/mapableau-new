@@ -5,33 +5,81 @@ vi.mock("@/lib/config/care-recurring", () => ({
   isCareRecurringSchedulesEnabled: () => true,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    careBooking: { findUnique: vi.fn() },
-    careServiceAgreement: {
-      create: vi.fn(),
-      update: vi.fn(),
-      findUnique: vi.fn(),
+vi.mock("@/lib/prisma", () => {
+  const careBooking = { findUnique: vi.fn() };
+  const careServiceAgreement = {
+    create: vi.fn(),
+    update: vi.fn(),
+    findUnique: vi.fn(),
+  };
+  const careRecurringSchedule = {
+    create: vi.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    findMany: vi.fn(),
+  };
+  const careRecurringScheduleException = { create: vi.fn() };
+  const careShift = {
+    findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(async () => ({ count: 1 })),
+    create: vi.fn(),
+  };
+  const careShiftCancellation = { create: vi.fn(), findFirst: vi.fn() };
+  const careRequest = { findUnique: vi.fn() };
+  const careShiftReservation = {
+    findMany: vi.fn(async () => []),
+    findFirst: vi.fn(async () => null),
+    updateMany: vi.fn(),
+  };
+  const careStaffingSlot = { updateMany: vi.fn() };
+  const shiftOffer = { updateMany: vi.fn() };
+  const careSchedulingCommandReceipt = {
+    findUnique: vi.fn(async () => null),
+    create: vi.fn(),
+  };
+  const careSchedulingException = {
+    create: vi.fn(async () => ({ id: "exc-1" })),
+  };
+  const enterpriseProviderWorkspace = {
+    findFirst: vi.fn(async () => null),
+  };
+  const tenant = {
+    findUnique: vi.fn(async () => ({ id: "tenant-1" })),
+    create: vi.fn(),
+  };
+  const tx = {
+    careBooking,
+    careServiceAgreement,
+    careRecurringSchedule,
+    careRecurringScheduleException,
+    careShift,
+    careShiftCancellation,
+    careRequest,
+    careShiftReservation,
+    careStaffingSlot,
+    shiftOffer,
+    careSchedulingCommandReceipt,
+    careSchedulingException,
+    enterpriseProviderWorkspace,
+    tenant,
+    $queryRawUnsafe: vi.fn(async () => []),
+  };
+  return {
+    prisma: {
+      ...tx,
+      $transaction: vi.fn(async (cb) => cb(tx)),
     },
-    careRecurringSchedule: {
-      create: vi.fn(),
-      findUnique: vi.fn(),
-      update: vi.fn(),
-      findMany: vi.fn(),
-    },
-    careRecurringScheduleException: { create: vi.fn() },
-    careShift: {
-      findUnique: vi.fn(),
-      update: vi.fn(),
-      create: vi.fn(),
-    },
-    careShiftCancellation: { create: vi.fn() },
-    careRequest: { findUnique: vi.fn() },
-  },
-}));
+  };
+});
 
 vi.mock("@/lib/audit/audit-event-service", () => ({
   createAuditEvent: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/lib/platform/event-outbox-service", () => ({
+  appendCloudEvent: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/calendar/calendar-service", () => ({
@@ -253,11 +301,34 @@ describe("care recurring schedules", () => {
   });
 
   it("cancels Care shift without auto-cancelling Transport", async () => {
-    vi.mocked(prisma.careShift.findUnique).mockResolvedValue({
+    const shiftRow = {
       id: "shift-1",
+      careRequestId: "req-1",
+      careBookingId: "booking-1",
       participantId: "taylor",
       organisationId: "org-a",
+      workerProfileId: null,
+      startAt: new Date("2026-07-20T09:00:00.000Z"),
+      endAt: new Date("2026-07-20T11:00:00.000Z"),
+      location: null,
+      tasks: [],
+      accessRequirementsSnapshot: {},
       status: "scheduled",
+      revision: 1,
+      requiredStaffingSlots: 1,
+      missionId: null,
+      workerAcceptanceStatus: "pending",
+      staffingSlots: [],
+      reservations: [],
+    };
+    vi.mocked(prisma.careShift.findUnique).mockResolvedValue(shiftRow as never);
+    vi.mocked(prisma.careShift.findUniqueOrThrow).mockResolvedValue({
+      ...shiftRow,
+      status: "cancelled",
+      revision: 2,
+    } as never);
+    vi.mocked(prisma.careShift.updateMany).mockResolvedValue({
+      count: 1,
     } as never);
     vi.mocked(prisma.careShiftCancellation.create).mockResolvedValue({
       id: "cancel-1",
@@ -265,15 +336,25 @@ describe("care recurring schedules", () => {
       reason: "Worker unavailable",
       cancelledById: "provider-1",
     } as never);
+    vi.mocked(prisma.careShiftCancellation.findFirst).mockResolvedValue({
+      id: "cancel-1",
+    } as never);
     vi.mocked(prisma.careShift.update).mockResolvedValue({
-      id: "shift-1",
+      ...shiftRow,
       status: "cancelled",
     } as never);
+    vi.mocked(prisma.careSchedulingException.create).mockResolvedValue({
+      id: "exc-1",
+    } as never);
+    vi.mocked(prisma.careSchedulingCommandReceipt.create).mockResolvedValue(
+      {} as never,
+    );
 
     const result = await cancelCareShiftWithRecoveryHook({
       careShiftId: "shift-1",
       actor: provider,
       reason: "Worker unavailable",
+      idempotencyKey: "cancel-test-1",
     });
     expect(result.transportAutoCancelled).toBe(false);
     expect(result.recoveryHint).toMatch(/not auto-cancelled/i);

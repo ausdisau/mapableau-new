@@ -1,6 +1,7 @@
 import { createAuditEvent } from "@/lib/audit/audit-event-service";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { isAdminRole } from "@/lib/auth/roles";
+import { executeCareAllocationCommand } from "@/lib/care/allocation";
 import { isBackupRecoveryEnabled } from "@/lib/config/y2-orchestration";
 import { requireMicroConsent } from "@/lib/consent/micro-consent-service";
 import {
@@ -189,13 +190,15 @@ export async function assignBackupRecovery(params: {
   });
   if (!candidate?.candidateWorkerId) throw new Error("INVALID_CANDIDATE");
 
-  const shift = await prisma.careShift.update({
-    where: { id: recovery.careShiftId },
-    data: {
-      workerProfileId: candidate.candidateWorkerId,
-      status: "worker_assigned",
-    },
+  const allocation = await executeCareAllocationCommand(params.actorUser, {
+    type: "confirm_allocation",
+    careShiftId: recovery.careShiftId,
+    workerProfileId: candidate.candidateWorkerId,
+    careBookingId: recovery.careShift.careBookingId ?? undefined,
+    idempotencyKey: `backup-recovery:${params.recoveryId}`,
+    reason: recovery.notes ?? "Backup recovery assignment",
   });
+  const shift = allocation.shift!;
 
   if (recovery.careShift.careBookingId) {
     await prisma.careServiceRecoveryLink.create({
@@ -219,7 +222,10 @@ export async function assignBackupRecovery(params: {
     entityType: "BackupShiftRecovery",
     entityId: params.recoveryId,
     participantId: recovery.participantId,
-    metadata: { workerProfileId: candidate.candidateWorkerId },
+    metadata: {
+      workerProfileId: candidate.candidateWorkerId,
+      reservationId: allocation.reservationId,
+    },
   });
 
   return { recovery: updated, shift };

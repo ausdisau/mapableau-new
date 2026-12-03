@@ -2,12 +2,16 @@ import { ZodError } from "zod";
 
 import { requireApiPermission } from "@/lib/api/auth-handler";
 import { jsonError, jsonOk, zodErrorResponse } from "@/lib/api/response";
+import {
+  CareAllocationError,
+  httpStatusForAllocationError,
+} from "@/lib/care/allocation";
 import { assignWorkerToCareBooking } from "@/lib/care/care-assignment-service";
 import { assignCareWorkerSchema } from "@/lib/validation/care";
 
 export async function POST(
   req: Request,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await requireApiPermission("care:manage:org");
   if (user instanceof Response) return user;
@@ -20,10 +24,17 @@ export async function POST(
       actorUser: user,
       startAt: parsed.startAt ? new Date(parsed.startAt) : undefined,
       endAt: parsed.endAt ? new Date(parsed.endAt) : undefined,
+      careShiftId: parsed.careShiftId,
+      idempotencyKey: parsed.idempotencyKey,
+      expectedShiftRevision: parsed.expectedShiftRevision,
+      requiredCredentialTypes: parsed.requiredCredentialTypes,
     });
     return jsonOk(result);
   } catch (e) {
     if (e instanceof ZodError) return zodErrorResponse(e);
+    if (e instanceof CareAllocationError) {
+      return jsonError(e.message, httpStatusForAllocationError(e.code));
+    }
     if (e instanceof Error) {
       if (e.message === "NOT_FOUND") return jsonError("Not found", 404);
       if (

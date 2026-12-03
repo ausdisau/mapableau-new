@@ -94,9 +94,18 @@ export async function runCareFinanceSandboxSlice(
         publish: false,
       });
       stages.deputy = deputy.ok
-        ? { status: "draft_unpublished", detail: deputy.dryRun ? "dry_run" : "queued" }
-        : { status: "denied", detail: deputy.denialReason };
-      if (!deputy.ok) humanReviewRequired.push(`deputy:${deputy.denialReason}`);
+        ? {
+            status: "draft_unpublished",
+            detail: `acknowledged:${deputy.remoteRosterId}`,
+          }
+        : {
+            status: deputy.state,
+            detail: deputy.denialReason,
+          };
+      if (!deputy.ok) {
+        humanReviewRequired.push(`deputy:${deputy.denialReason}:${deputy.state}`);
+      }
+      // Memory outbox is scaffolding only — durable CloudEventOutbox is authoritative.
       enqueueIntegrationOutbox({
         provider: "deputy",
         aggregateType: "CareShift",
@@ -122,9 +131,14 @@ export async function runCareFinanceSandboxSlice(
       dedupeKey: `xero:${input.billingInvoiceId}:v1`,
     });
     stages.xero = xero.ok
-      ? { status: "draft_accrec", detail: xero.dryRun ? "dry_run" : "queued" }
-      : { status: "denied", detail: xero.denialReason };
-    if (!xero.ok) humanReviewRequired.push(`xero:${xero.denialReason}`);
+      ? {
+          status: "draft_accrec",
+          detail: `acknowledged:${xero.xeroInvoiceId}`,
+        }
+      : { status: xero.state, detail: xero.denialReason };
+    if (!xero.ok) {
+      humanReviewRequired.push(`xero:${xero.denialReason}:${xero.state}`);
+    }
     enqueueIntegrationOutbox({
       provider: "xero",
       aggregateType: "BillingInvoice",
