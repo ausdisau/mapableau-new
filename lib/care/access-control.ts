@@ -89,7 +89,10 @@ export async function workerProfileForUser(userId: string) {
 
 export async function assertCanViewCareShift(
   user: CurrentUser,
-  shift: Pick<CareShift, "participantId" | "organisationId" | "workerProfileId">
+  shift: Pick<
+    CareShift,
+    "id" | "participantId" | "organisationId" | "workerProfileId"
+  >,
 ): Promise<void> {
   if (isAdminRole(user.primaryRole)) return;
 
@@ -110,7 +113,10 @@ export async function assertCanViewCareShift(
 
 export async function assertCanMutateCareShift(
   user: CurrentUser,
-  shift: Pick<CareShift, "participantId" | "organisationId" | "workerProfileId">
+  shift: Pick<
+    CareShift,
+    "id" | "participantId" | "organisationId" | "workerProfileId"
+  >,
 ): Promise<void> {
   if (isAdminRole(user.primaryRole)) return;
 

@@ -100,7 +100,7 @@ function assertExpectedRevision(
 async function optimisticShiftUpdate(
   tx: Prisma.TransactionClient,
   shift: { id: string; revision: number },
-  data: Prisma.CareShiftUpdateManyMutationInput,
+  data: Prisma.CareShiftUncheckedUpdateManyInput,
 ): Promise<CareShift> {
   const updated = await tx.careShift.updateMany({
     where: { id: shift.id, revision: shift.revision },
@@ -466,7 +466,7 @@ async function confirmReservationInTx(input: {
 
   const allRequiredFilled = await allRequiredStaffingSlotsFilled(tx, shift.id);
 
-  const shiftPatch: Prisma.CareShiftUpdateManyMutationInput = {
+  const shiftPatch: Prisma.CareShiftUncheckedUpdateManyInput = {
     workerProfileId:
       slot.slotIndex === 0 ? worker.id : shift.workerProfileId,
   };
@@ -901,10 +901,13 @@ async function executeInTransaction(
           endAt,
           location: command.location ?? shift.location,
           tasks:
-            (command.tasks as Prisma.InputJsonValue | undefined) ?? shift.tasks,
+            command.tasks !== undefined
+              ? (command.tasks as Prisma.InputJsonValue)
+              : (shift.tasks as Prisma.InputJsonValue),
           accessRequirementsSnapshot:
-            (command.accessRequirementsSnapshot as Prisma.InputJsonValue | undefined) ??
-            shift.accessRequirementsSnapshot,
+            command.accessRequirementsSnapshot !== undefined
+              ? (command.accessRequirementsSnapshot as Prisma.InputJsonValue)
+              : (shift.accessRequirementsSnapshot as Prisma.InputJsonValue),
           workerAcceptanceStatus: "pending",
           participantApprovalStatus: "pending",
         });
@@ -994,7 +997,7 @@ async function executeInTransaction(
           include: { staffingSlot: true },
         });
 
-        const shiftPatch: Prisma.CareShiftUpdateManyMutationInput = {};
+        const shiftPatch: Prisma.CareShiftUncheckedUpdateManyInput = {};
         if (remainingConfirmed.length === 0) {
           shiftPatch.workerProfileId = null;
           if (shift.status === "worker_assigned") {

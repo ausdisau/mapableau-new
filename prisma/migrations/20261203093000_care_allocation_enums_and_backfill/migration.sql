@@ -1,6 +1,9 @@
 -- Align Care allocation enum types with Prisma, and backfill reservations
 -- for existing assigned shifts so overlap protection covers legacy commitments.
 -- Overlapping legacy assignments are skipped (logged via remediation script).
+--
+-- Partial indexes / exclusion constraints that compare status to text must be
+-- dropped before TEXT→ENUM conversion, then recreated.
 
 DO $$ BEGIN
   CREATE TYPE "CareStaffingSlotStatus" AS ENUM ('required', 'held', 'filled', 'cancelled');
@@ -22,11 +25,18 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
+-- Drop dependents that embed text comparisons against status
+DROP INDEX IF EXISTS "care_shift_reservations_active_slot_uidx";
+ALTER TABLE "care_shift_reservations" DROP CONSTRAINT IF EXISTS "care_shift_reservations_no_overlap";
+
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'care_staffing_slots' AND column_name = 'status' AND udt_name = 'text'
+    WHERE table_schema = 'public'
+      AND table_name = 'care_staffing_slots'
+      AND column_name = 'status'
+      AND udt_name = 'text'
   ) THEN
     ALTER TABLE "care_staffing_slots"
       ALTER COLUMN "status" DROP DEFAULT,
@@ -37,7 +47,10 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'care_shift_reservations' AND column_name = 'status' AND udt_name = 'text'
+    WHERE table_schema = 'public'
+      AND table_name = 'care_shift_reservations'
+      AND column_name = 'status'
+      AND udt_name = 'text'
   ) THEN
     ALTER TABLE "care_shift_reservations"
       ALTER COLUMN "status" DROP DEFAULT,
@@ -48,7 +61,10 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'care_scheduling_exceptions' AND column_name = 'urgency' AND udt_name = 'text'
+    WHERE table_schema = 'public'
+      AND table_name = 'care_scheduling_exceptions'
+      AND column_name = 'urgency'
+      AND udt_name = 'text'
   ) THEN
     ALTER TABLE "care_scheduling_exceptions"
       ALTER COLUMN "urgency" DROP DEFAULT,
@@ -59,13 +75,36 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'care_scheduling_exceptions' AND column_name = 'status' AND udt_name = 'text'
+    WHERE table_schema = 'public'
+      AND table_name = 'care_scheduling_exceptions'
+      AND column_name = 'status'
+      AND udt_name = 'text'
   ) THEN
     ALTER TABLE "care_scheduling_exceptions"
       ALTER COLUMN "status" DROP DEFAULT,
       ALTER COLUMN "status" TYPE "CareSchedulingExceptionStatus"
         USING ("status"::"CareSchedulingExceptionStatus"),
       ALTER COLUMN "status" SET DEFAULT 'open'::"CareSchedulingExceptionStatus";
+  END IF;
+END $$;
+
+-- Recreate active-slot uniqueness and overlap exclusion for enum status
+CREATE UNIQUE INDEX IF NOT EXISTS "care_shift_reservations_active_slot_uidx"
+  ON "care_shift_reservations"("staffingSlotId")
+  WHERE "status" IN ('held'::"CareReservationStatus", 'confirmed'::"CareReservationStatus");
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'care_shift_reservations_no_overlap'
+  ) THEN
+    ALTER TABLE "care_shift_reservations"
+      ADD CONSTRAINT "care_shift_reservations_no_overlap"
+      EXCLUDE USING gist (
+        "workerResourceKey" WITH =,
+        tstzrange("startsAt" AT TIME ZONE 'UTC', "endsAt" AT TIME ZONE 'UTC', '[)') WITH &&
+      )
+      WHERE ("status" IN ('held'::"CareReservationStatus", 'confirmed'::"CareReservationStatus"));
   END IF;
 END $$;
 
@@ -112,7 +151,7 @@ BEGIN
         SELECT 1
         FROM "care_shift_reservations" r
         WHERE r."careShiftId" = cs."id"
-          AND r."status" IN ('held', 'confirmed')
+          AND r."status" IN ('held'::"CareReservationStatus", 'confirmed'::"CareReservationStatus")
       )
   LOOP
     resource_key := CASE

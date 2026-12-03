@@ -169,8 +169,8 @@ describe("care allocation commands and permissions", () => {
     vi.mocked(prisma.workerCredentialEvidence.findMany).mockResolvedValue([]);
     vi.mocked(prisma.careShift.updateMany).mockResolvedValue({ count: 1 });
     vi.mocked(prisma.careShift.findUniqueOrThrow).mockImplementation(
-      async ({ where }: { where: { id: string } }) =>
-        ({ ...shift, id: where.id }) as never,
+      (async (args: { where: { id?: string } }) =>
+        ({ ...shift, id: args.where.id ?? shift.id }) as never) as never,
     );
     vi.mocked(prisma.careShiftReservation.findMany).mockResolvedValue([]);
     vi.mocked(prisma.careShiftReservation.findFirst).mockResolvedValue(null);
