@@ -16,15 +16,26 @@ export type XeroDraftAccrecInput = {
   dedupeKey: string;
 };
 
+export type XeroAdapterState =
+  | "disabled"
+  | "not_configured"
+  | "not_implemented"
+  | "dry_run"
+  | "pending"
+  | "acknowledged"
+  | "unknown"
+  | "requires_review";
+
 export type XeroDraftAccrecResult =
   | {
       ok: true;
       status: "DRAFT";
       type: "ACCREC";
-      xeroInvoiceId: string | null;
-      dryRun: boolean;
+      xeroInvoiceId: string;
+      dryRun: false;
       authorised: false;
       sent: false;
+      state: "acknowledged";
     }
   | {
       ok: false;
@@ -33,8 +44,12 @@ export type XeroDraftAccrecResult =
         | "missing_account_config"
         | "missing_contact"
         | "duplicate_export"
-        | "authorise_forbidden";
+        | "authorise_forbidden"
+        | "not_implemented";
+      state: XeroAdapterState;
       message: string;
+      xeroInvoiceId?: null;
+      dryRun?: boolean;
     };
 
 const exportedKeys = new Set<string>();
@@ -46,6 +61,7 @@ export function resetXeroDraftDedupeForTests(): void {
 /**
  * Create a Xero ACCREC invoice in DRAFT only.
  * Never auto-authorises or sends. Requires per-org account/contact config.
+ * Success requires a remote invoice id — dry-run / not_implemented never report ok:true.
  */
 export async function createXeroDraftAccrec(
   input: XeroDraftAccrecInput,
@@ -55,6 +71,7 @@ export async function createXeroDraftAccrec(
     return {
       ok: false,
       denialReason: "xero_direct_disabled",
+      state: "disabled",
       message: "XERO_DIRECT_ENABLED is false (fail-closed).",
     };
   }
@@ -63,6 +80,7 @@ export async function createXeroDraftAccrec(
     return {
       ok: false,
       denialReason: "missing_contact",
+      state: "not_configured",
       message: "Xero Contact ID must be configured per organisation.",
     };
   }
@@ -71,6 +89,7 @@ export async function createXeroDraftAccrec(
     return {
       ok: false,
       denialReason: "missing_account_config",
+      state: "not_configured",
       message: "AccountCode and tax type must be configured; never invent codes.",
     };
   }
@@ -79,20 +98,36 @@ export async function createXeroDraftAccrec(
     return {
       ok: false,
       denialReason: "duplicate_export",
+      state: "requires_review",
       message: "Duplicate Xero draft export blocked by idempotency key.",
     };
   }
 
-  const dryRun = options?.dryRun ?? process.env.MAPABLE_INTEGRATIONS_DRY_RUN !== "false";
+  const dryRun =
+    options?.dryRun ?? process.env.MAPABLE_INTEGRATIONS_DRY_RUN !== "false";
+
+  // Record dedupe intent even for dry-run / not_implemented to surface retries.
   exportedKeys.add(input.dedupeKey);
 
+  if (dryRun) {
+    return {
+      ok: false,
+      denialReason: "not_implemented",
+      state: "dry_run",
+      dryRun: true,
+      xeroInvoiceId: null,
+      message:
+        "Xero draft dry-run only. No xeroInvoiceId; live ACCREC create is not implemented.",
+    };
+  }
+
   return {
-    ok: true,
-    status: "DRAFT",
-    type: "ACCREC",
-    xeroInvoiceId: dryRun ? null : null,
-    dryRun,
-    authorised: false,
-    sent: false,
+    ok: false,
+    denialReason: "not_implemented",
+    state: "not_implemented",
+    dryRun: false,
+    xeroInvoiceId: null,
+    message:
+      "Xero live ACCREC create is not implemented. Native MapAble remains authoritative.",
   };
 }

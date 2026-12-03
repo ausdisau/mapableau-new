@@ -19,22 +19,46 @@ vi.mock("@/lib/config/provider-workforce", () => ({
     automaticAssignmentEnabled: false,
   },
 }));
+vi.mock("@/lib/care/allocation", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/care/allocation")>(
+    "@/lib/care/allocation",
+  );
+  return {
+    ...actual,
+    executeCareAllocationCommand: vi.fn(),
+    executeParticipantOfferConfirm: vi.fn(),
+  };
+});
 vi.mock("@/lib/prisma", () => {
   const shiftOffer = {
     upsert: vi.fn(),
     updateMany: vi.fn(),
     findFirst: vi.fn(),
+    findUnique: vi.fn(),
   };
   const careShift = {
     findUnique: vi.fn(),
     findFirst: vi.fn(),
     update: vi.fn(),
   };
+  const workerProfile = {
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+  };
+  const careShiftReservation = {
+    findFirst: vi.fn(),
+  };
+  const workerUnavailabilityBlock = {
+    findFirst: vi.fn(),
+  };
   return {
     prisma: {
       availabilityWindow: { findFirst: vi.fn() },
       careShift,
       shiftOffer,
+      workerProfile,
+      careShiftReservation,
+      workerUnavailabilityBlock,
       $transaction: vi.fn(async (callback) =>
         callback({ shiftOffer, careShift }),
       ),
@@ -42,6 +66,10 @@ vi.mock("@/lib/prisma", () => {
   };
 });
 
+import {
+  executeCareAllocationCommand,
+  executeParticipantOfferConfirm,
+} from "@/lib/care/allocation";
 import {
   createShiftOffer,
   participantConfirmShiftOffer,
@@ -67,6 +95,12 @@ const shift = {
   missionId: "mission-1",
   startAt: new Date("2026-07-20T09:00:00.000Z"),
   endAt: new Date("2026-07-20T11:00:00.000Z"),
+  location: "Home",
+  tasks: [],
+  accessRequirementsSnapshot: {},
+  revision: 1,
+  requiredStaffingSlots: 1,
+  status: "scheduled",
 };
 
 describe("provider workforce operations", () => {
@@ -77,6 +111,17 @@ describe("provider workforce operations", () => {
       id: "window-1",
     } as never);
     vi.mocked(prisma.careShift.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.workerProfile.findUnique).mockResolvedValue({
+      id: "worker-1",
+      userId: "user-worker-1",
+    } as never);
+    vi.mocked(prisma.workerProfile.findMany).mockResolvedValue([
+      { id: "worker-1" },
+    ] as never);
+    vi.mocked(prisma.careShiftReservation.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.workerUnavailabilityBlock.findFirst).mockResolvedValue(
+      null,
+    );
   });
 
   it("creates an idempotent participant-controlled shift offer", async () => {
@@ -94,25 +139,39 @@ describe("provider workforce operations", () => {
     });
     expect(offer.status).toBe("awaiting_participant");
     expect(prisma.shiftOffer.upsert).toHaveBeenCalledTimes(1);
+    const upsertArg = vi.mocked(prisma.shiftOffer.upsert).mock.calls[0]![0];
+    expect(upsertArg.create.payloadHash).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it("requires participant ownership to confirm an offer", async () => {
-    vi.mocked(prisma.shiftOffer.updateMany).mockResolvedValue({ count: 0 });
+    vi.mocked(executeParticipantOfferConfirm).mockRejectedValue(
+      new Error("SHIFT_OFFER_CONFIRMATION_INVALID"),
+    );
     await expect(
       participantConfirmShiftOffer({
         offerId: "offer-1",
-        participantId: "wrong-participant",
+        participantId: "someone-else",
       }),
     ).rejects.toThrow("SHIFT_OFFER_CONFIRMATION_INVALID");
   });
 
-  it("prevents duplicate worker acceptance", async () => {
-    vi.mocked(prisma.shiftOffer.findFirst).mockResolvedValue(null);
-    await expect(
-      workerAcceptShiftOffer({
-        offerId: "offer-1",
-        workerUserId: "worker-user-1",
-      }),
-    ).rejects.toThrow("SHIFT_OFFER_ACCEPTANCE_INVALID");
+  it("routes worker acceptance through allocation commands", async () => {
+    vi.mocked(executeCareAllocationCommand).mockResolvedValue({
+      ok: true,
+      action: "accept_offer",
+      careShiftId: shift.id,
+      offerId: "offer-1",
+      shift: shift as never,
+      reservationId: "res-1",
+    });
+    const result = await workerAcceptShiftOffer({
+      offerId: "offer-1",
+      workerUserId: "user-worker-1",
+    });
+    expect(result.offerId).toBe("offer-1");
+    expect(executeCareAllocationCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "user-worker-1" }),
+      expect.objectContaining({ type: "accept_offer", offerId: "offer-1" }),
+    );
   });
 });

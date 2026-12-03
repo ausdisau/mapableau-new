@@ -29,7 +29,7 @@ describe("Deputy draft shifts", () => {
     if (!result.ok) expect(result.denialReason).toBe("deputy_disabled");
   });
 
-  it("creates unpublished dry-run draft when enabled", async () => {
+  it("reports dry-run honestly without claiming success", async () => {
     vi.stubEnv("DEPUTY_ENABLED", "true");
     vi.stubEnv("MAPABLE_INTEGRATIONS_DRY_RUN", "true");
     const result = await createDeputyDraftShift({
@@ -42,11 +42,10 @@ describe("Deputy draft shifts", () => {
       deputyEmployeeId: 99,
       publish: false,
     });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.published).toBe(false);
-      expect(result.draft).toBe(true);
-      expect(result.dryRun).toBe(true);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.state).toBe("dry_run");
+      expect(result.denialReason).toBe("not_implemented");
     }
   });
 

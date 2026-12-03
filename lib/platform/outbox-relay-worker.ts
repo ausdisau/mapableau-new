@@ -29,6 +29,10 @@ export function getOutboxRelayStatus(): OutboxRelayStatus {
   };
 }
 
+/**
+ * Process-local inFlight is only a nicety for a single Node process.
+ * Cross-instance safety comes from CloudEventOutbox lease claiming.
+ */
 export async function runOutboxRelayOnce(options?: { limit?: number }) {
   if (relayInFlight) {
     return { processed: 0, skipped: true as const };
@@ -38,6 +42,7 @@ export async function runOutboxRelayOnce(options?: { limit?: number }) {
     const queue = createQueueProvider();
     const result = await publishPendingCloudEvents(queue, {
       limit: options?.limit,
+      workerId: `relay:${process.pid}`,
     });
     lastRunAt = new Date();
     lastProcessed = result.processed;

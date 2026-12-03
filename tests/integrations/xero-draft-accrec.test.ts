@@ -35,17 +35,14 @@ describe("Xero draft ACCREC", () => {
     if (!result.ok) expect(result.denialReason).toBe("xero_direct_disabled");
   });
 
-  it("creates DRAFT only when enabled (dry-run)", async () => {
+  it("reports dry-run honestly without claiming success", async () => {
     vi.stubEnv("XERO_DIRECT_ENABLED", "true");
     vi.stubEnv("MAPABLE_INTEGRATIONS_DRY_RUN", "true");
     const result = await createXeroDraftAccrec(base);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.status).toBe("DRAFT");
-      expect(result.type).toBe("ACCREC");
-      expect(result.authorised).toBe(false);
-      expect(result.sent).toBe(false);
-      expect(result.dryRun).toBe(true);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.state).toBe("dry_run");
+      expect(result.denialReason).toBe("not_implemented");
     }
   });
 
