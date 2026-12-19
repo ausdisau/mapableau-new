@@ -48,6 +48,7 @@ Module metadata: `app/lib/modules.ts` — each module has an `accent` field, not
 | Card | `components/ui/card.tsx` | Variants: `default`, `elevated`, `interactive`, `gradient`, `outlined` |
 | Badge | `components/ui/badge.tsx` | Base chip; pair with status tone classes when needed |
 | Hub link card | `components/core/CoreHubCard.tsx` | **Canonical** dashboard/core/module hub tile |
+| Evidence ledger | `components/care/evidence/` | Known / Met / Evidence marks, ledger sheet and verdict for care facts. See [care evidence ledger](./design/care-evidence-ledger.md) |
 
 ## Layout patterns
 
