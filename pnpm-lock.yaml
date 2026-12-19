@@ -8,7 +8,9 @@ overrides:
   vitest: ^3.2.7
   axios: '>=1.18.0'
   form-data: '>=4.0.6'
-  ws: '>=8.21.0'
+  ws: ^8.23.0
+  cross-spawn: ^7.1.1
+  engine.io: ^6.6.13
   undici: 7.28.0
   picomatch: 4.0.5
   picomatch@^2: 2.3.2
@@ -65,7 +67,7 @@ importers:
         version: link:packages/ui
       '@openai/agents':
         specifier: ^0.13.2
-        version: 0.13.5(ws@8.21.1)(zod@4.3.6)
+        version: 0.13.5(ws@8.23.4)(zod@4.3.6)
       '@paypal/paypal-server-sdk':
         specifier: ^1.1.0
         version: 1.1.0
@@ -2751,8 +2753,8 @@ packages:
       puppeteer:
         optional: true
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   css-select@5.2.2:
@@ -3029,8 +3031,8 @@ packages:
     resolution: {integrity: sha512-HqD3yTBfnBxIrbnM1DoD6Pcq8NECnh8d4As1Qgh0z5Gg3jRRIqijury0CL3ghu/edArpUYiYqQiDUQBIs4np3Q==}
     engines: {node: '>=10.0.0'}
 
-  engine.io@6.6.8:
-    resolution: {integrity: sha512-2agL3ueZhqxoVrfmntO8yuVj+uNSlIOnhykYHk3Cq0ShYPdUjjUiSJrQvXjq01I9jAuI0Zl2YO8Evv5Mqytm5g==}
+  engine.io@6.6.13:
+    resolution: {integrity: sha512-KoGsH77uceU1N1dyTEYgHTsEk9aEpwraBlzGtgph/OiCX5v3S27h/uwqKi8K2QLxWNoHDKWE/jW0bWbQrwwSmQ==}
     engines: {node: '>=10.2.0'}
 
   entities@4.5.0:
@@ -4503,7 +4505,7 @@ packages:
       '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
-      ws: '>=8.21.0'
+      ws: ^8.23.0
       zod: ^3.25 || ^4.0
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-node':
@@ -5512,6 +5514,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -5821,8 +5824,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.21.1:
-    resolution: {integrity: sha512-+0NTnW77fFN/DjQi6k/Sq/Yvk4Sgajw7urW8V+asjXnRgDs9gyGkdb7EzgfhA4goXsRIZKE28fzIXBHEzhuiWw==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -6904,7 +6907,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.0.8
       express: 5.2.1
@@ -6973,10 +6976,10 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@openai/agents-core@0.13.5(ws@8.21.1)(zod@4.3.6)':
+  '@openai/agents-core@0.13.5(ws@8.23.4)(zod@4.3.6)':
     dependencies:
       debug: 4.4.3
-      openai: 6.49.0(ws@8.21.1)(zod@4.3.6)
+      openai: 6.49.0(ws@8.23.4)(zod@4.3.6)
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.29.0(zod@4.3.6)
       zod: 4.3.6
@@ -6988,11 +6991,11 @@ snapshots:
       - supports-color
       - ws
 
-  '@openai/agents-openai@0.13.5(ws@8.21.1)(zod@4.3.6)':
+  '@openai/agents-openai@0.13.5(ws@8.23.4)(zod@4.3.6)':
     dependencies:
-      '@openai/agents-core': 0.13.5(ws@8.21.1)(zod@4.3.6)
+      '@openai/agents-core': 0.13.5(ws@8.23.4)(zod@4.3.6)
       debug: 4.4.3
-      openai: 6.49.0(ws@8.21.1)(zod@4.3.6)
+      openai: 6.49.0(ws@8.23.4)(zod@4.3.6)
       zod: 4.3.6
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -7004,10 +7007,10 @@ snapshots:
 
   '@openai/agents-realtime@0.13.5(zod@4.3.6)':
     dependencies:
-      '@openai/agents-core': 0.13.5(ws@8.21.1)(zod@4.3.6)
+      '@openai/agents-core': 0.13.5(ws@8.23.4)(zod@4.3.6)
       '@types/ws': 8.18.1
       debug: 4.4.3
-      ws: 8.21.1
+      ws: 8.23.4
       zod: 4.3.6
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -7018,13 +7021,13 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@openai/agents@0.13.5(ws@8.21.1)(zod@4.3.6)':
+  '@openai/agents@0.13.5(ws@8.23.4)(zod@4.3.6)':
     dependencies:
-      '@openai/agents-core': 0.13.5(ws@8.21.1)(zod@4.3.6)
-      '@openai/agents-openai': 0.13.5(ws@8.21.1)(zod@4.3.6)
+      '@openai/agents-core': 0.13.5(ws@8.23.4)(zod@4.3.6)
+      '@openai/agents-openai': 0.13.5(ws@8.23.4)(zod@4.3.6)
       '@openai/agents-realtime': 0.13.5(zod@4.3.6)
       debug: 4.4.3
-      openai: 6.49.0(ws@8.21.1)(zod@4.3.6)
+      openai: 6.49.0(ws@8.23.4)(zod@4.3.6)
       zod: 4.3.6
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -7365,7 +7368,7 @@ snapshots:
       '@types/node': 20.19.30
       '@types/ws': 8.18.1
       eventemitter3: 5.0.4
-      ws: 8.21.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -8449,7 +8452,7 @@ snapshots:
       - utf-8-validate
     optional: true
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -8729,18 +8732,17 @@ snapshots:
 
   engine.io-parser@5.2.3: {}
 
-  engine.io@6.6.8:
+  engine.io@6.6.13:
     dependencies:
       '@types/cors': 2.8.19
       '@types/node': 20.19.30
       '@types/ws': 8.18.1
       accepts: 1.3.8
-      base64id: 2.0.0
       cookie: 0.7.2
       cors: 2.8.6
       debug: 4.4.3
       engine.io-parser: 5.2.3
-      ws: 8.21.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -9091,7 +9093,7 @@ snapshots:
       '@ungap/structured-clone': 1.3.0
       ajv: 6.12.6
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3
       doctrine: 3.0.0
       escape-string-regexp: 4.0.0
@@ -9946,7 +9948,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.1
+      ws: 8.23.4
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -10716,9 +10718,9 @@ snapshots:
     dependencies:
       mimic-function: 5.0.1
 
-  openai@6.49.0(ws@8.21.1)(zod@4.3.6):
+  openai@6.49.0(ws@8.23.4)(zod@4.3.6):
     optionalDependencies:
-      ws: 8.21.1
+      ws: 8.23.4
       zod: 4.3.6
 
   openid-client@5.7.1:
@@ -11487,7 +11489,7 @@ snapshots:
   socket.io-adapter@2.5.7:
     dependencies:
       debug: 4.4.3
-      ws: 8.21.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -11506,7 +11508,7 @@ snapshots:
       base64id: 2.0.0
       cors: 2.8.6
       debug: 4.4.3
-      engine.io: 6.6.8
+      engine.io: 6.6.13
       socket.io-adapter: 2.5.7
       socket.io-parser: 4.2.6
     transitivePeerDependencies:
@@ -12274,7 +12276,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.21.1: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 
