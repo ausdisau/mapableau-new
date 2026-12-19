@@ -9,13 +9,19 @@ import {
   IdempotencyKeyReusedError,
   prepareSimulatedCommitment,
 } from "@/lib/care/matching/commitment";
+import { commitCareMatchLive } from "@/lib/care/matching/live-commitment";
 import { careMatchApiRequestSchema, runCareMatch } from "@/lib/care/matching/service";
-import { buildSharingCard, defaultSharedFields, shareableFieldSchema } from "@/lib/care/matching/sharing";
+import {
+  buildSharingCard,
+  defaultSharedFields,
+  shareableFieldSchema,
+  type ShareableField,
+} from "@/lib/care/matching/sharing";
 import { getCareMatchingConfig } from "@/lib/config/care-matching";
+import { prisma } from "@/lib/prisma";
 
-// Process-local store: the commitment is simulated (no booking is written), so a
-// durable store is not needed until live commitments exist.
-const store = createMemoryCommitmentStore();
+// Practice mode only. Live commitments are stored as shift offers.
+const practiceStore = createMemoryCommitmentStore();
 
 const commitSchema = z.object({
   idempotencyKey: z.string().trim().regex(/^[A-Za-z0-9-]{8,80}$/),
@@ -27,10 +33,42 @@ const commitSchema = z.object({
   confirmed: z.literal(true),
 });
 
+async function briefValues(params: {
+  participantId: string;
+  fields: ShareableField[];
+  goal: string;
+  requirements: Array<{ kind: string; value: string }>;
+}): Promise<Partial<Record<ShareableField, string>>> {
+  const values: Partial<Record<ShareableField, string>> = {};
+  const join = (kind: string) =>
+    params.requirements.filter((item) => item.kind === kind).map((item) => item.value).join("; ");
+  if (params.fields.includes("preferred_name")) {
+    const profile = await prisma.participantProfile.findUnique({
+      where: { userId: params.participantId },
+      select: { preferredName: true, displayName: true },
+    });
+    const name = profile?.preferredName ?? profile?.displayName;
+    if (name) values.preferred_name = name;
+  }
+  if (params.fields.includes("communication_summary")) {
+    const communication = join("communication_method");
+    if (communication) values.communication_summary = `Communicates using ${communication}`;
+  }
+  if (params.fields.includes("what_matters_today")) values.what_matters_today = params.goal;
+  if (params.fields.includes("access_requirements")) {
+    const access = join("access_skill");
+    if (access) values.access_requirements = access;
+  }
+  return values;
+}
+
 /**
  * POST /api/care/matching/commit
- * Simulated commitment. The server re-runs the plan and refuses any worker who
- * does not meet every essential for every chosen time. Idempotent on the key.
+ * The server re-runs the plan and refuses any worker who does not meet every
+ * essential for every chosen time. Idempotent on the key.
+ * Practice mode keeps a simulated commitment in memory. With live commitments
+ * on, it records brief consent and creates participant-confirmed shift offers;
+ * the worker is assigned only when they accept.
  */
 export async function POST(request: Request) {
   const user = await requireApiSession();
@@ -57,54 +95,72 @@ export async function POST(request: Request) {
     const chosen = run.result.occurrences.filter((plan) =>
       input.occurrenceIds.includes(plan.occurrence.id),
     );
-    const fitsEvery =
-      chosen.length === input.occurrenceIds.length &&
-      chosen.every((plan) =>
-        plan.options.some((option) => option.workerProfileId === input.workerProfileId),
-      );
-    const occurrenceOption = chosen[0]?.options.find(
-      (item) => item.workerProfileId === input.workerProfileId,
+    const fits = chosen.map((plan) =>
+      plan.options.find((option) => option.workerProfileId === input.workerProfileId),
     );
-    if (!fitsEvery || !occurrenceOption) {
+    if (chosen.length !== input.occurrenceIds.length || fits.some((fit) => !fit)) {
       return NextResponse.json(
         {
-          error:
-            "This worker no longer meets every essential for the times chosen. Nothing was committed.",
+          error: "This worker no longer meets every essential for the times chosen. Nothing was sent.",
           humanSupport: run.result.humanSupport,
         },
         { status: 409 },
       );
     }
-
-    const times = chosen.map((plan) => {
-      const fit = plan.options.find((item) => item.workerProfileId === input.workerProfileId)!;
-      return { startAt: fit.proposedStartAt, endAt: fit.proposedEndAt };
-    });
+    const worker = fits[0]!;
+    const times = chosen.map((plan, index) => ({
+      occurrenceId: plan.occurrence.id,
+      startAt: fits[index]!.proposedStartAt,
+      endAt: fits[index]!.proposedEndAt,
+    }));
     const sharedFields = input.sharedFields ?? defaultSharedFields();
-    const organisationId = occurrenceOption.organisationId;
-
-    const { commitment, replayed } = prepareSimulatedCommitment({
-      idempotencyKey: input.idempotencyKey,
-      store,
-      terms: {
-        participantId: user.id,
-        workerProfileId: input.workerProfileId,
-        organisationId,
-        occurrences: times,
-        backupRule: input.request.backupPreference,
-        sharedFields,
-      },
-    });
-
     const sharingCard = buildSharingCard({
       recipient: {
-        workerProfileId: input.workerProfileId,
-        displayName: occurrenceOption.displayName,
-        organisationName: occurrenceOption.organisationName,
+        workerProfileId: worker.workerProfileId,
+        displayName: worker.displayName,
+        organisationName: worker.organisationName,
       },
       fields: sharedFields,
       supportSummary: input.request.goal.slice(0, 140),
       shiftEndAt: times.at(-1)!.endAt,
+    });
+
+    if (run.dataSource === "live" && config.liveCommitments) {
+      const live = await commitCareMatchLive({
+        participantId: user.id,
+        idempotencyKey: input.idempotencyKey,
+        worker: {
+          workerProfileId: worker.workerProfileId,
+          organisationId: worker.organisationId,
+          displayName: worker.displayName,
+        },
+        times,
+        supportTypes: input.request.requirements
+          .filter((item) => item.kind === "support_type")
+          .map((item) => item.value),
+        backupRule: input.request.backupPreference,
+        sharedFields,
+        briefValues: await briefValues({
+          participantId: user.id,
+          fields: sharedFields,
+          goal: input.request.goal,
+          requirements: input.request.requirements,
+        }),
+      });
+      return NextResponse.json({ mode: "live", ...live, sharingCard });
+    }
+
+    const { commitment, replayed } = prepareSimulatedCommitment({
+      idempotencyKey: input.idempotencyKey,
+      store: practiceStore,
+      terms: {
+        participantId: user.id,
+        workerProfileId: worker.workerProfileId,
+        organisationId: worker.organisationId,
+        occurrences: times.map(({ startAt, endAt }) => ({ startAt, endAt })),
+        backupRule: input.request.backupPreference,
+        sharedFields,
+      },
     });
 
     if (config.auditEnabled && !replayed) {
@@ -124,13 +180,19 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json({ commitment, replayed, sharingCard });
+    return NextResponse.json({ mode: "practice", commitment, replayed, sharingCard });
   } catch (error) {
     if (error instanceof IdempotencyKeyReusedError) {
       return NextResponse.json(
         { error: "This confirmation was already used for different details. Please start again." },
         { status: 409 },
       );
+    }
+    if (error instanceof Error && error.message === "COMMITMENT_WITHDRAWN") {
+      return NextResponse.json({ error: "You withdrew this request. Choose again to send a new one." }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === "TIME_IN_PAST") {
+      return NextResponse.json({ error: "That time has already passed. Nothing was sent." }, { status: 409 });
     }
     if (error instanceof ZodError) {
       return NextResponse.json(
@@ -139,6 +201,6 @@ export async function POST(request: Request) {
       );
     }
     console.error("[care-matching-commit]", error);
-    return NextResponse.json({ error: "Nothing was committed. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "Nothing was sent. Please try again." }, { status: 500 });
   }
 }

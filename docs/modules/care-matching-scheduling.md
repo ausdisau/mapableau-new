@@ -48,10 +48,46 @@ judges funding or eligibility, or gives clinical advice. Authority ceiling: L2
 10. **What will be shared.** This card lists fields, recipient, purpose and
     expiry (the end of the last shift). Health details are never in it.
     Defaults: preferred name, how to communicate, what matters today.
-11. **Simulated commitment.** The server re-runs the plan and refuses any worker
-    who does not meet every essential for every chosen time. It is idempotent on
-    a client key scoped to the participant: a double tap creates at most one, and
+11. **Commitment.** The server re-runs the plan and refuses any worker who
+    does not meet every essential for every chosen time. It is idempotent on a
+    client key scoped to the participant: a double tap creates at most one, and
     a key reused with different terms is refused.
+    - *Practice mode* (default): a simulated commitment, kept in memory.
+    - *Live commitments* (`MAPABLE_CARE_MATCHING_COMMIT_ENABLED`): see below.
+
+## Live commitments
+
+Turned on by `MAPABLE_CARE_MATCHING_COMMIT_ENABLED`, which also needs live data.
+The code is in `lib/care/matching/live-commitment.ts`. There is no new table: it
+reuses the existing shift-offer flow.
+
+1. **Consent first.** A consent record goes to the worker's organisation for
+   exactly the ticked fields (`dataScope`). Its purpose is
+   `care.shift_brief:<key>`, it is `shareMode: once`, and it expires when the
+   last shift ends. Nothing is disclosed at this point.
+2. **One transaction.** It creates a care request, one *unassigned* shift per
+   time, and one shift offer per shift with status `awaiting_worker`. The
+   participant has already confirmed, so `participantConfirmedAt` is set. An
+   offer is held for up to 72 hours, and never past the shift start.
+   - The request title is generic and `shareAccessibility` stays off.
+   - The brief is stored under `accessRequirementsSnapshot.shiftBrief`, which
+     older worker views do not display.
+3. **Idempotency.** Each offer key is `cm:<hash(participant:key)>:<occurrence>`.
+   It uses the table's unique `idempotencyKey`, with `payloadHash` to detect a
+   key reused with different terms. If a concurrent double tap loses the race,
+   it replays what the winner created. If the write fails, the consent is
+   revoked.
+4. **Worker accepts** through the existing `/worker/today` page and
+   `POST /api/worker/shift-offers/:id/accept`. Accepting now refuses an offer
+   that would double-book the worker (`SHIFT_OFFER_WORKER_CONFLICT`).
+5. **Shift brief:** `GET /api/worker/shift-offers/:id/brief`. It is shown only
+   to the offered worker, while the offer is open or accepted and before the
+   shift ends, and only while `checkExactPurposeConsent` still covers every
+   field. Each read records a disclosure receipt.
+6. **Withdraw:** `POST /api/care/matching/commitments/:careRequestId/withdraw`.
+   It works before the worker accepts. It withdraws pending offers, cancels
+   their unassigned shifts and revokes the brief consent. Shifts a worker has
+   already accepted are left for the normal cancellation process.
 
 ## Code
 
@@ -62,9 +98,10 @@ judges funding or eligibility, or gives clinical advice. Authority ceiling: L2
 | Service | `lib/care/matching/service.ts` |
 | Synthetic first slice | `lib/care/matching/synthetic.ts` |
 | Flags | `lib/config/care-matching.ts` |
-| API | `POST /api/care/matching`, `POST /api/care/matching/commit` |
+| Live commitment, withdraw, worker brief | `lib/care/matching/live-commitment.ts` |
+| API | `POST /api/care/matching`, `POST /api/care/matching/commit`, `POST /api/care/matching/commitments/:id/withdraw`, `GET /api/worker/shift-offers/:id/brief` |
 | Page | `/care/match` (`components/care/matching/CareMatchPlanner.tsx`) |
-| Tests | `tests/care-matching-scheduling.test.ts` |
+| Tests | `tests/care-matching-scheduling.test.ts`, `tests/care-matching-live-commitment.test.ts` |
 
 ## Flags (all default off)
 
@@ -72,6 +109,8 @@ judges funding or eligibility, or gives clinical advice. Authority ceiling: L2
   turn the page and API on.
 - `MAPABLE_CARE_MATCHING_LIVE_DATA` reads real worker records. Without it the
   engine runs on synthetic workers only, and the page says so.
+- `MAPABLE_CARE_MATCHING_COMMIT_ENABLED` sends real, participant-confirmed shift
+  offers to workers. It needs live data too.
 
 ## Consent and privacy
 
@@ -96,9 +135,12 @@ participant. `CareShift` provides busy time and familiar workers.
 ## Not done yet
 
 - No live bookings, payments, funding or eligibility questions (MA-AI-034).
-- The commitment store is in memory, per process. A durable store, worker
-  acceptance and writing a consent receipt (`lib/consent/exact-purpose-check.ts`)
-  come before live commitments.
+- The brief consent uses the existing `care.accessibility_share` scope with an
+  exact purpose. A dedicated care-brief scope needs a Prisma enum migration.
+- The worker page (`/worker/today`) does not yet fetch the brief; the route
+  exists.
+- Meeting point and phone number are not collected by this flow, so they are
+  not offered for sharing.
 - Venue and transport legs of the "one outing, three services" plan are not
   wired. `replanAfterChange` covers the worker side only.
 - Supporter mode (`ParticipantAuthorityGrant`) is not wired. The routes act for
