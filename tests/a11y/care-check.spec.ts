@@ -54,7 +54,10 @@ test.describe("Care check — /care/check", () => {
   test("an empty submit focuses the error summary", async ({ page }) => {
     await page.goto("/care/check", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Check my request" }).click();
-    await expect(page.getByRole("alert")).toBeFocused();
+    // Next.js renders its own route announcer with role="alert"; target ours.
+    await expect(
+      page.getByRole("alert").filter({ hasText: "One thing to fix" }),
+    ).toBeFocused();
     await expectNoSeriousViolations(page);
   });
 
