@@ -30,6 +30,11 @@ export default function CareFindPage() {
           </Link>
         </li>
         <li>
+          <Link href="/care/match" className="underline">
+            Find support that fits you
+          </Link>
+        </li>
+        <li>
           <Link href="/care/request" className="underline">
             Request care
           </Link>
