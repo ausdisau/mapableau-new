@@ -62,7 +62,8 @@ if (!skipAuth) {
     },
     {
       name: "participant",
-      testMatch: /(?:authenticated-participant|assessment-flow)\.spec\.ts/,
+      testMatch:
+        /(?:authenticated-participant|assessment-flow|care-check)\.spec\.ts/,
       dependencies: ["setup"],
       use: { storageState: "tests/a11y/.auth/participant.json" },
     },

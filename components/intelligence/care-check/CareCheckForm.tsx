@@ -6,6 +6,7 @@ import { cn } from "@/app/lib/utils";
 import { Button } from "@/components/ui/button";
 
 import { BACKUP_OPTIONS, CONTEXT_OPTIONS, SUPPORT_OPTIONS } from "./copy";
+import { sydneyWallTimeToIso } from "./sydney-time";
 import type { CareCheckRequest, LinkedTransport, WorkerOrder } from "./types";
 
 const FIELD =
@@ -124,11 +125,11 @@ export function CareCheckForm({
     const minutes = Number(durationMinutes);
     if (
       durationMinutes &&
-      (!Number.isFinite(minutes) || minutes < 15 || minutes > 1440)
+      (!Number.isInteger(minutes) || minutes < 15 || minutes > 1440)
     ) {
       found.push({
         field: field("duration"),
-        message: "How long should be between 15 and 1,440 minutes.",
+        message: "How long should be whole minutes, between 15 and 1,440.",
       });
     }
     setErrors(found);
@@ -140,7 +141,7 @@ export function CareCheckForm({
       goal: goal.trim(),
       supportContext,
       desiredStartAt: desiredStartAt
-        ? new Date(desiredStartAt).toISOString()
+        ? sydneyWallTimeToIso(desiredStartAt)
         : null,
       durationMinutes: durationMinutes ? minutes : null,
       supportTypes,
@@ -308,7 +309,8 @@ export function CareCheckForm({
               className={INPUT}
             />
             <p id={field("region-help")} className={HELP}>
-              Leave blank to use your home area.
+              Leave blank only if you turn on Care records in step 06. We then
+              use your saved home area.
             </p>
           </div>
         </div>

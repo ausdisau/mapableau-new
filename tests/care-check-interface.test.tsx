@@ -224,13 +224,11 @@ describe("Care check panel", () => {
   it("asks a signed-out person to sign in and come back to this page", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ error: "Unauthorised" }), {
-            status: 401,
-          }),
-        ),
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Unauthorised" }), {
+          status: 401,
+        }),
+      ),
     );
     render(<CareSupportIntelligencePanel />);
     const user = userEvent.setup();
@@ -246,5 +244,45 @@ describe("Care check panel", () => {
       "/login?callbackUrl=%2Fcare%2Fcheck",
     );
     expect(screen.getByText(/fill in the form again/)).toBeTruthy();
+  });
+});
+
+describe("Sydney start time", () => {
+  const originalTz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = originalTz;
+  });
+
+  it("reads the start as Sydney time even on a device in Perth", async () => {
+    const { sydneyWallTimeToIso } =
+      await import("@/components/intelligence/care-check/sydney-time");
+    process.env.TZ = "Australia/Perth";
+    expect(sydneyWallTimeToIso("2026-12-25T10:00")).toBe(
+      "2026-12-24T23:00:00.000Z",
+    );
+    expect(new Date("2026-12-25T10:00").toISOString()).not.toBe(
+      "2026-12-24T23:00:00.000Z",
+    );
+    expect(sydneyWallTimeToIso("2026-07-01T10:00")).toBe(
+      "2026-07-01T00:00:00.000Z",
+    );
+    expect(sydneyWallTimeToIso("not a time")).toBeNull();
+  });
+
+  it("rejects a duration that is not whole minutes", async () => {
+    const onSubmit = vi.fn();
+    render(<CareCheckForm onSubmit={onSubmit} loading={false} />);
+    const user = userEvent.setup();
+    await user.type(
+      screen.getByLabelText("The outcome you want, in your words"),
+      "Help on Friday",
+    );
+    const duration = screen.getByLabelText("How long, in minutes");
+    await user.clear(duration);
+    await user.type(duration, "15.5");
+    await user.click(screen.getByRole("button", { name: "Check my request" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(duration.getAttribute("aria-invalid")).toBe("true");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

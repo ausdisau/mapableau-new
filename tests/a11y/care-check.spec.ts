@@ -6,7 +6,9 @@ import { careCheckNoSafeMatch, careCheckReview } from "../fixtures/care-check";
 /**
  * Care check (/care/check) — the evidence ledger must stay usable with a
  * keyboard and a screen reader, in every state a participant can reach.
- * The care-support API is mocked so the result states render without data.
+ * Runs in the signed-in "participant" project (playwright.config.ts), because
+ * /care/* needs a session. The care-support API is mocked so the result
+ * states render without data.
  */
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 

@@ -250,7 +250,7 @@ export const CareCheckResult = forwardRef<
         </SectionHeading>
         <p className="care-ledger-readable mt-2 max-w-2xl text-lg">
           {canLookForWorkers
-            ? "Choose a worker and times with the matching planner. It only shows people who meet every essential."
+            ? "Choose a worker and times in the matching planner. It starts a new request, so enter your essentials there again. They are not carried over yet."
             : "A person at MapAble can go through this with you. Everything you told us is kept."}
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
