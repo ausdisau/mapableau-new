@@ -24,7 +24,8 @@ export const appointmentMissionRequestSchema = z.object({
     vehicleRequirements: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
   }),
   authority: z.object({
-    includeExistingRecords: z.boolean().default(true),
+    /** Off unless the participant opts in for this mission (consent-first). */
+    includeExistingRecords: z.boolean().default(false),
     includeAccessibilityProfile: z.boolean().default(false),
     allowProviderEvidenceRead: z.boolean().default(true),
     allowWorkerEvidenceRead: z.boolean().default(true),

@@ -7,18 +7,28 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
+type EvidenceState = "confirmed" | "declared" | "unknown" | "conflict" | "stale" | "withdrawn";
+
 type ReadinessCheck = {
   id: string;
   label: string;
   status: "confirmed" | "attention" | "unknown";
   explanation: string;
   evidence: string[];
+  ledger: {
+    known: boolean;
+    met: "yes" | "no" | "unknown" | "not_applicable";
+    evidence: EvidenceState;
+  };
 };
+
+type LinkedTransport = "required" | "not_required" | "not_sure";
 
 type SupportIntelligenceResult = {
   generatedAt: string;
   readiness:
     | "needs_information"
+    | "no_safe_match"
     | "participant_review_required"
     | "human_coordination_recommended"
     | "ready_for_participant_review";
@@ -31,8 +41,10 @@ type SupportIntelligenceResult = {
     durationMinutes: number | null;
     supportTypes: string[];
     communicationPreferences: string[];
+    essentialCommunication: string[];
+    languages: string[];
     accessRequirements: string[];
-    linkedTransportRequired: boolean;
+    linkedTransport: LinkedTransport;
     highIntensitySupportRequested: boolean;
     backupPreference: string;
     safeguardsForHumanReview: string[];
@@ -44,6 +56,8 @@ type SupportIntelligenceResult = {
     duringSupport: string[];
     ifUnavailable: string[];
   };
+  hardRequirements: { applied: string[] };
+  ordering: { method: "rotate" | "name"; explanation: string };
   evidenceSummary: Record<string, number>;
   safeguards: string[];
 };
@@ -59,6 +73,28 @@ const SUPPORT_OPTIONS = [
   "Capacity building",
 ];
 
+const STATUS_TEXT: Record<ReadinessCheck["status"], string> = {
+  confirmed: "Known and met",
+  attention: "Needs your review",
+  unknown: "Not known yet",
+};
+
+const MET_TEXT: Record<ReadinessCheck["ledger"]["met"], string> = {
+  yes: "Yes",
+  no: "No",
+  unknown: "Not known",
+  not_applicable: "Not applicable",
+};
+
+const EVIDENCE_TEXT: Record<EvidenceState, string> = {
+  confirmed: "Confirmed",
+  declared: "Declared, not independently verified",
+  unknown: "No evidence",
+  conflict: "Conflicting evidence",
+  stale: "Out of date",
+  withdrawn: "Withdrawn",
+};
+
 function statusClass(status: ReadinessCheck["status"]): string {
   if (status === "confirmed") return "border-emerald-500/40 bg-emerald-500/10";
   if (status === "attention") return "border-amber-500/40 bg-amber-500/10";
@@ -69,19 +105,29 @@ function readinessLabel(value: SupportIntelligenceResult["readiness"]): string {
   return value.replaceAll("_", " ");
 }
 
+function lines(value: string): string[] {
+  return value
+    .split("\n")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export function CareSupportIntelligencePanel() {
-  const [goal, setGoal] = useState("Help me prepare reliable support for my next community appointment.");
+  const [goal, setGoal] = useState("");
   const [supportContext, setSupportContext] = useState("community");
   const [desiredStartAt, setDesiredStartAt] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("120");
   const [region, setRegion] = useState("");
-  const [supportTypes, setSupportTypes] = useState<string[]>(["Appointment support"]);
+  const [supportTypes, setSupportTypes] = useState<string[]>([]);
   const [communicationPreferences, setCommunicationPreferences] = useState("");
+  const [communicationEssential, setCommunicationEssential] = useState(false);
+  const [languages, setLanguages] = useState("");
   const [accessRequirements, setAccessRequirements] = useState("");
   const [backupPreference, setBackupPreference] = useState("undecided");
-  const [linkedTransportRequired, setLinkedTransportRequired] = useState(true);
+  const [linkedTransport, setLinkedTransport] = useState<LinkedTransport>("not_sure");
   const [highIntensitySupportRequested, setHighIntensitySupportRequested] = useState(false);
-  const [includeExistingRecords, setIncludeExistingRecords] = useState(true);
+  const [includeExistingRecords, setIncludeExistingRecords] = useState(false);
+  const [workerOrder, setWorkerOrder] = useState<"rotate" | "name">("rotate");
   const [result, setResult] = useState<SupportIntelligenceResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +144,10 @@ export function CareSupportIntelligencePanel() {
   }
 
   async function generate() {
+    if (goal.trim().length < 3) {
+      setError("Tell us the outcome that matters to you, in your own words, before preparing the brief.");
+      return;
+    }
     setLoading(true);
     setError(null);
     setResult(null);
@@ -111,19 +161,19 @@ export function CareSupportIntelligencePanel() {
           desiredStartAt: desiredStartAt ? new Date(desiredStartAt).toISOString() : null,
           durationMinutes: durationMinutes ? Number(durationMinutes) : null,
           supportTypes,
-          communicationPreferences: communicationPreferences
-            .split("\n")
+          communicationPreferences: lines(communicationPreferences),
+          communicationEssential,
+          languages: languages
+            .split(",")
             .map((item) => item.trim())
             .filter(Boolean),
-          accessRequirements: accessRequirements
-            .split("\n")
-            .map((item) => item.trim())
-            .filter(Boolean),
+          accessRequirements: lines(accessRequirements),
           region: region.trim() || null,
-          linkedTransportRequired,
+          linkedTransport,
           highIntensitySupportRequested,
           backupPreference,
           includeExistingRecords,
+          workerOrder,
         }),
       });
       const data = await response.json();
@@ -161,7 +211,10 @@ export function CareSupportIntelligencePanel() {
               id="support-intelligence-goal"
               rows={3}
               value={goal}
+              required
+              aria-required="true"
               onChange={(event) => setGoal(event.target.value)}
+              placeholder="In your own words. For example: get to my appointment on Friday with someone who knows how I communicate."
               className="w-full rounded-lg border border-input bg-background px-4 py-3"
             />
           </label>
@@ -206,7 +259,9 @@ export function CareSupportIntelligencePanel() {
 
           <fieldset>
             <legend className="font-semibold">Support activities or capability areas</legend>
-            <p className="mt-1 text-sm text-muted-foreground">Selected: {selectedSupportSummary}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Selected: {selectedSupportSummary}. Shown workers must offer every one you select.
+            </p>
             <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
               {SUPPORT_OPTIONS.map((option) => (
                 <label key={option} className="flex min-h-12 items-center gap-3 rounded-lg border p-3">
@@ -223,16 +278,32 @@ export function CareSupportIntelligencePanel() {
           </fieldset>
 
           <div className="grid gap-4 md:grid-cols-2">
-            <label className="space-y-2">
-              <span className="font-medium">Communication preferences</span>
-              <textarea
-                rows={4}
-                value={communicationPreferences}
-                onChange={(event) => setCommunicationPreferences(event.target.value)}
-                placeholder="One preference per line, for example: Ask me directly; allow extra response time; use AAC."
-                className="w-full rounded-lg border border-input bg-background px-3 py-2"
-              />
-            </label>
+            <div className="space-y-3">
+              <label className="block space-y-2">
+                <span className="font-medium">Communication preferences</span>
+                <textarea
+                  rows={4}
+                  value={communicationPreferences}
+                  onChange={(event) => setCommunicationPreferences(event.target.value)}
+                  placeholder="One preference per line, for example: Ask me directly; allow extra response time; use AAC."
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2"
+                />
+              </label>
+              <label className="flex min-h-12 items-start gap-3 rounded-lg border p-3">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-5"
+                  checked={communicationEssential}
+                  onChange={(event) => setCommunicationEssential(event.target.checked)}
+                />
+                <span>
+                  <span className="block font-medium">These are essential</span>
+                  <span className="text-sm text-muted-foreground">
+                    Only show workers whose records list every communication need above.
+                  </span>
+                </span>
+              </label>
+            </div>
             <label className="space-y-2">
               <span className="font-medium">Access requirements</span>
               <textarea
@@ -245,7 +316,16 @@ export function CareSupportIntelligencePanel() {
             </label>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
+            <label className="space-y-2">
+              <span className="font-medium">Languages a worker must speak</span>
+              <input
+                value={languages}
+                onChange={(event) => setLanguages(event.target.value)}
+                placeholder="Separate with commas, for example: Auslan, Vietnamese"
+                className="min-h-11 w-full rounded-lg border border-input bg-background px-3"
+              />
+            </label>
             <label className="space-y-2">
               <span className="font-medium">Region</span>
               <input
@@ -271,19 +351,33 @@ export function CareSupportIntelligencePanel() {
             </label>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-3">
-            <label className="flex min-h-14 items-start gap-3 rounded-lg border p-4">
-              <input
-                type="checkbox"
-                className="mt-1 size-5"
-                checked={linkedTransportRequired}
-                onChange={(event) => setLinkedTransportRequired(event.target.checked)}
-              />
-              <span>
-                <span className="block font-medium">Linked accessible transport</span>
-                <span className="text-sm text-muted-foreground">Treat transport as a separate dependency.</span>
-              </span>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="space-y-2">
+              <span className="font-medium">Do you need accessible transport for this support?</span>
+              <select
+                value={linkedTransport}
+                onChange={(event) => setLinkedTransport(event.target.value as LinkedTransport)}
+                className="min-h-11 w-full rounded-lg border border-input bg-background px-3"
+              >
+                <option value="not_sure">Not sure yet</option>
+                <option value="required">Yes, as a separate request</option>
+                <option value="not_required">No</option>
+              </select>
             </label>
+            <label className="space-y-2">
+              <span className="font-medium">How should workers be listed?</span>
+              <select
+                value={workerOrder}
+                onChange={(event) => setWorkerOrder(event.target.value as "rotate" | "name")}
+                className="min-h-11 w-full rounded-lg border border-input bg-background px-3"
+              >
+                <option value="rotate">Order that changes daily, so nobody is always first</option>
+                <option value="name">A to Z by name</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
             <label className="flex min-h-14 items-start gap-3 rounded-lg border p-4">
               <input
                 type="checkbox"
@@ -304,8 +398,11 @@ export function CareSupportIntelligencePanel() {
                 onChange={(event) => setIncludeExistingRecords(event.target.checked)}
               />
               <span>
-                <span className="block font-medium">Use my Care records</span>
-                <span className="text-sm text-muted-foreground">Read current preferences, needs, requests and shifts.</span>
+                <span className="block font-medium">Use my Care records for this request</span>
+                <span className="text-sm text-muted-foreground">
+                  Off unless you turn it on. Reads your current preferences, access needs, safeguards,
+                  requests and shifts, for this request only. Providers you hid are always left out.
+                </span>
               </span>
             </label>
           </div>
@@ -328,6 +425,12 @@ export function CareSupportIntelligencePanel() {
             <CardContent className="space-y-3 pt-6">
               <p className="text-sm font-medium text-muted-foreground">Readiness</p>
               <h3 className="text-xl font-semibold capitalize">{readinessLabel(result.readiness)}</h3>
+              {result.readiness === "no_safe_match" ? (
+                <p className="text-sm">
+                  No worker record meets every essential requirement. Nothing was relaxed to find a
+                  match. Your requirements are kept, and a person at MapAble can help.
+                </p>
+              ) : null}
               <p>{result.supportBrief.outcome}</p>
               <p className="text-sm text-muted-foreground">
                 {result.supportBrief.region ?? "Region not confirmed"} · {result.supportBrief.supportTypes.join(", ") || "Support activities not confirmed"}
@@ -337,17 +440,36 @@ export function CareSupportIntelligencePanel() {
 
           <section aria-labelledby="support-readiness-checks-heading">
             <h3 id="support-readiness-checks-heading" className="text-xl font-semibold">Readiness checks</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Each check answers three questions: do we know it, is it met, and what evidence supports it.
+            </p>
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
-              {result.checks.map((check) => (
-                <article key={check.id} className={`rounded-xl border p-5 ${statusClass(check.status)}`}>
+              {result.checks.map((item) => (
+                <article key={item.id} className={`rounded-xl border p-5 ${statusClass(item.status)}`}>
                   <div className="flex flex-wrap justify-between gap-2">
-                    <h4 className="font-semibold">{check.label}</h4>
-                    <span className="rounded-full border px-2 py-1 text-xs font-medium capitalize">{check.status}</span>
+                    <h4 className="font-semibold">{item.label}</h4>
+                    <span className="rounded-full border px-2 py-1 text-xs font-medium">
+                      {STATUS_TEXT[item.status]}
+                    </span>
                   </div>
-                  <p className="mt-2 text-sm">{check.explanation}</p>
-                  {check.evidence.length > 0 ? (
+                  <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Known</dt>
+                      <dd className="font-medium">{item.ledger.known ? "Yes" : "No"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Met</dt>
+                      <dd className="font-medium">{MET_TEXT[item.ledger.met]}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Evidence</dt>
+                      <dd className="font-medium">{EVIDENCE_TEXT[item.ledger.evidence]}</dd>
+                    </div>
+                  </dl>
+                  <p className="mt-3 text-sm">{item.explanation}</p>
+                  {item.evidence.length > 0 ? (
                     <p className="mt-3 break-words text-xs text-muted-foreground">
-                      Evidence: {check.evidence.join(", ")}
+                      Sources: {item.evidence.join(", ")}
                     </p>
                   ) : null}
                 </article>
@@ -379,12 +501,16 @@ export function CareSupportIntelligencePanel() {
           </div>
 
           <Card variant="outlined">
-            <CardContent className="pt-6">
+            <CardContent className="space-y-4 pt-6">
               <h3 className="font-semibold">Evidence snapshot</h3>
-              <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <p className="text-sm">
+                Hard requirements applied: {result.hardRequirements.applied.join(", ")}.
+              </p>
+              <p className="text-sm text-muted-foreground">{result.ordering.explanation}</p>
+              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {Object.entries(result.evidenceSummary).map(([key, value]) => (
                   <div key={key} className="rounded-lg border p-3">
-                    <dt className="text-xs text-muted-foreground">{key.replaceAll("_", " ")}</dt>
+                    <dt className="text-xs text-muted-foreground">{key.replace(/([A-Z])/g, " $1").toLowerCase()}</dt>
                     <dd className="mt-1 text-2xl font-semibold">{value}</dd>
                   </div>
                 ))}

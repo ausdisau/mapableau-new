@@ -13,6 +13,7 @@ export const SUPPORT_INTEL_AUDIT_ACTIONS = [
   "support_intel.wvg.ambiguous_identity",
   "support_intel.demand.query",
   "support_intel.consent.blocked",
+  "support_intel.consent.withdrawn",
   "support_intel.operational_denied",
   "support_intel.human_review.created",
 ] as const;

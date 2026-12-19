@@ -52,7 +52,21 @@ export const HumanReviewReasonSchema = z.enum([
 ]);
 export type HumanReviewReason = z.infer<typeof HumanReviewReasonSchema>;
 
+/**
+ * One participant need, answered three ways: is it known, is it met by what the
+ * record declares, and what evidence state backs that answer.
+ */
+export type NeedLedgerEntry = {
+  need: string;
+  known: boolean;
+  met: "yes" | "no" | "unknown";
+  evidence: EvidenceState;
+  note: string;
+};
+
 export type ExplainableMatchCandidate = {
+  /** Ledger for each need the participant marked essential. */
+  needs?: NeedLedgerEntry[];
   candidateId: string;
   entityKind: "provider_outlet" | "care_worker" | "organisation";
   entityId: string;

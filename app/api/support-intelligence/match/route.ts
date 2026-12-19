@@ -4,12 +4,14 @@ import { requireApiSession } from "@/lib/api/auth-handler";
 import { checkIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
 import { apiForbidden } from "@/lib/auth/guards";
 import { isAdminRole } from "@/lib/auth/roles";
+import { dailyRotationSeed } from "@/lib/fairness/rotation";
 import { SUPPORT_NEEDS_LIFE_AREA_IDS } from "@/lib/intake/support-needs-assessor";
 import {
   hardDenyOperationalActions,
   isCapabilityEnabled,
   supportIntelligenceFlags,
 } from "@/lib/support-intelligence/config/feature-flags";
+import { resolveMatchingConsent } from "@/lib/support-intelligence/consent";
 import { enqueueHumanReview } from "@/lib/support-intelligence/human-review";
 import { runServiceMatching } from "@/lib/support-intelligence/sma/matcher";
 import { prepareSnaForMatching } from "@/lib/support-intelligence/sna/snapshot";
@@ -28,8 +30,17 @@ const bodySchema = z.object({
     .min(1)
     .max(12),
   priorityAreas: z.array(z.enum(SUPPORT_NEEDS_LIFE_AREA_IDS)).optional(),
+  /** Life areas every shown provider must declare a service for. Never relaxed. */
+  essentialAreas: z.array(z.enum(SUPPORT_NEEDS_LIFE_AREA_IDS)).max(6).optional(),
+  /** Display order. Defaults to a daily rotation; "service_overlap" only when chosen. */
+  ordering: z.enum(["rotate", "service_overlap"]).optional(),
   goals: z.array(z.string().max(200)).max(10).optional(),
-  consentDraftProcessing: z.literal(true),
+  /**
+   * The participant's tick in the UI. It now records stored, revocable consent
+   * the first time; later runs rely on the stored record, not on this flag.
+   */
+  consentDraftProcessing: z.boolean().optional(),
+  /** Withdraws and revokes the stored consent. */
   consentWithdrawn: z.boolean().optional(),
   /**
    * Sandbox-only: match against synthetic fixtures.
@@ -98,19 +109,13 @@ export async function POST(request: Request) {
     );
   }
 
-  if (parsed.data.consentWithdrawn) {
-    return Response.json(
-      {
-        ok: false,
-        reasonCode: "consent_withdrawn",
-        message: "Consent withdrawn — matching denied.",
-        operationalActions: hardDenyOperationalActions(),
-      },
-      { status: 403 },
-    );
-  }
-
-  if (parsed.data.useSyntheticProviders && !syntheticMatchAllowed()) {
+  // Reject an unauthorised sandbox request before recording any consent,
+  // but always let a withdrawal through.
+  if (
+    !parsed.data.consentWithdrawn &&
+    parsed.data.useSyntheticProviders &&
+    !syntheticMatchAllowed()
+  ) {
     return Response.json(
       {
         ok: false,
@@ -123,6 +128,19 @@ export async function POST(request: Request) {
     );
   }
 
+  // Stored, revocable consent instead of trusting a flag in the request body.
+  const consent = await resolveMatchingConsent({
+    userId: user.id,
+    consentTicked: parsed.data.consentDraftProcessing === true,
+    withdraw: parsed.data.consentWithdrawn === true,
+  });
+  if (!consent.ok) {
+    return Response.json(
+      { ...consent, operationalActions: hardDenyOperationalActions() },
+      { status: 403 },
+    );
+  }
+
   // Never trust a client-supplied participantId — bind to the session subject.
   const participantId = user.id;
 
@@ -131,7 +149,7 @@ export async function POST(request: Request) {
     answers: parsed.data.answers,
     priorityAreas: parsed.data.priorityAreas,
     goals: parsed.data.goals,
-    consentDraftProcessing: parsed.data.consentDraftProcessing,
+    consentDraftProcessing: true,
   });
 
   if (!sna.ok) {
@@ -171,11 +189,15 @@ export async function POST(request: Request) {
     sources,
     actorUserId: user.id,
     consentWithdrawn: false,
+    essentialAreas: parsed.data.essentialAreas,
+    ordering: parsed.data.ordering,
+    orderingSeed: dailyRotationSeed(participantId),
   });
 
   return Response.json(
     {
       ...match,
+      consent: { source: consent.source },
       participantId,
       syntheticSandbox: parsed.data.useSyntheticProviders === true,
       operationalActions: hardDenyOperationalActions(),

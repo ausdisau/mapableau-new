@@ -47,7 +47,7 @@ const INTENSITY_WEIGHT: Record<SupportNeedsIntensity, number> = {
   all_the_time: 4,
 };
 
-const DOMAIN_SERVICE_HINTS: Record<SupportNeedsLifeAreaId, string[]> = {
+export const DOMAIN_SERVICE_HINTS: Record<SupportNeedsLifeAreaId, string[]> = {
   mobility: ["transport", "assistance-daily-life"],
   self_care: ["daily-personal-activities"],
   domestic_life: ["assistance-daily-life"],

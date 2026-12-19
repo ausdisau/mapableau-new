@@ -55,12 +55,13 @@
 ## 4. Mandatory gates (SMA)
 
 1. Feature flag on (`MAPABLE_SUPPORT_INTEL_*`)
-2. Consent valid for matching purpose (not withdrawn)
+2. Stored consent valid for the matching purpose (`lib/support-intelligence/consent.ts` over `lib/consent/purpose-consent-service.ts`); a request tick records it, withdrawal revokes it
 3. Organisation / outlet eligibility hard gates
 4. Regulatory conflict → human review queue (no auto-rank boost)
-5. Preference / Relational Fit ranking **only after** eligibility passes
-6. Every candidate returns evidence + explicit `unknown` fields
-7. Booking / payment / dispatch actions remain permanently denied in v0.1
+5. Participant's essential needs (`essentialAreas`) as hard filters — a listing that does not declare a matching service, or lists no services, is left out and counted, never softened into a preference
+6. Display order **only after** every gate passes: a daily rotation by default (`lib/fairness/rotation.ts`), service-overlap order only when the participant chooses it
+7. Every candidate returns evidence, explicit `unknown` fields and a per-need ledger (known · met · evidence state)
+8. Booking / payment / dispatch actions remain permanently denied in v0.1
 
 ## 5. Spider policy
 
