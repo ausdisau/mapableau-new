@@ -22,6 +22,15 @@ async function expectNoSeriousViolations(
   expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
 }
 
+/** Audit the settled page: the ledger rows fade in over about half a second. */
+async function waitForAnimations(page: import("@playwright/test").Page) {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((animation) => animation.playState !== "running"),
+  );
+}
+
 async function submitWith(
   page: import("@playwright/test").Page,
   body: unknown,
@@ -74,6 +83,7 @@ test.describe("Care check — /care/check", () => {
     await expect(
       page.getByRole("list", { name: "What we checked" }),
     ).toBeVisible();
+    await waitForAnimations(page);
     await expectNoSeriousViolations(page);
   });
 
@@ -86,6 +96,7 @@ test.describe("Care check — /care/check", () => {
     await expect(
       page.getByRole("link", { name: "Find workers and times" }),
     ).toHaveCount(0);
+    await waitForAnimations(page);
     await expectNoSeriousViolations(page);
   });
 });
