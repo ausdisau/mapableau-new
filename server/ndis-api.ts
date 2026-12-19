@@ -148,67 +148,26 @@ async function fetchWithRetry(url: string, init: RequestInit, retries = 2): Prom
   throw lastErr instanceof Error ? lastErr : new Error("Network error contacting PRODA");
 }
 
+/**
+ * Retired (ADR-002, docs/integrations/NDIA_ADAPTER_SECURITY_ADR.md).
+ *
+ * This client assumed a PRODA client-secret grant and guessed NDIA paths. PRODA
+ * B2B uses an activated device key instead, and NDIA endpoints come only from
+ * the Digital Partnership Office technical pack. Every call now fails closed
+ * and nothing is sent. Use lib/ndis/sdk for NDIS evidence.
+ */
+const NDIA_TRANSPORT_RETIRED = "NDIA_AUTHORISED_TRANSPORT_NOT_IMPLEMENTED";
+
 export async function getProdaToken(): Promise<string> {
-  ensureConfigured();
-  if (cachedToken && cachedToken.expiresAt > Date.now()) {
-    return cachedToken.token;
-  }
-  const tokenUrl = process.env.NDIS_PRODA_TOKEN_URL || "https://proda.humanservices.gov.au/piaweb/api/oauth/token";
-  const res = await fetchWithRetry(tokenUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: process.env.NDIS_PRODA_CLIENT_ID!,
-      client_secret: process.env.NDIS_PRODA_CLIENT_SECRET!,
-      ...(process.env.NDIS_PRODA_SCOPE ? { scope: process.env.NDIS_PRODA_SCOPE } : {}),
-    }),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new ProdaApiError(`PRODA auth failed: ${res.status}`, 502, res.status, body);
-  }
-  const data = (await res.json()) as ProdaTokenResponse;
-  cachedToken = { token: data.access_token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
-  return cachedToken.token;
+  throw new ProdaApiError(NDIA_TRANSPORT_RETIRED, 503);
 }
 
-async function ndisGet<T>(path: string): Promise<T> {
-  ensureConfigured();
-  const token = await getProdaToken();
-  const baseUrl = ndisApiBaseUrl();
-  const res = await fetchWithRetry(`${baseUrl}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-  });
-  if (res.status === 401) {
-    cachedToken = null;
-    throw new ProdaApiError("PRODA token rejected", 502, 401);
-  }
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new ProdaApiError(`NDIS API error: ${res.status}`, 502, res.status, body);
-  }
-  return (await res.json()) as T;
+async function ndisGet<T>(_path: string): Promise<T> {
+  throw new ProdaApiError(NDIA_TRANSPORT_RETIRED, 503);
 }
 
-async function ndisPost<T>(path: string, payload: unknown): Promise<T> {
-  ensureConfigured();
-  const token = await getProdaToken();
-  const baseUrl = ndisApiBaseUrl();
-  const res = await fetchWithRetry(`${baseUrl}${path}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new ProdaApiError(`NDIS API error: ${res.status}`, 502, res.status, body);
-  }
-  return (await res.json()) as T;
+async function ndisPost<T>(_path: string, _payload: unknown): Promise<T> {
+  throw new ProdaApiError(NDIA_TRANSPORT_RETIRED, 503);
 }
 
 export async function fetchParticipantPlan(_participantId: string, ndisNumber: string): Promise<NdisPlanData> {

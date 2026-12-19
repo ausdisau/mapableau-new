@@ -1,7 +1,4 @@
-import {
-  defaultPaceBudgetOverlay,
-  getPaceBudgetOverlay,
-} from "@/lib/ndis/pace-endorsement-store";
+import { getPaceBudgetOverlay } from "@/lib/ndis/pace-endorsement-store";
 
 export type QuarterlyPacingResult = {
   participantId: string;
@@ -11,12 +8,16 @@ export type QuarterlyPacingResult = {
   periodEnd: string;
   daysRemaining: number;
   daysElapsed: number;
-  quarterlyAllocationAUD: number;
-  quarterSpentAUD: number;
-  remainingAUD: number;
-  burnRatePerDayAUD: number;
-  safeDailyThresholdAUD: number;
-  bookingAllowed: boolean;
+  /** Null when no allocation is recorded: there is no default figure. */
+  quarterlyAllocationAUD: number | null;
+  quarterSpentAUD: number | null;
+  remainingAUD: number | null;
+  burnRatePerDayAUD: number | null;
+  safeDailyThresholdAUD: number | null;
+  /** Null means "can't tell": pacing never blocks or allows on an invented budget. */
+  bookingAllowed: boolean | null;
+  /** "declared": recorded in MapAble. "unknown": nothing recorded. */
+  budgetEvidence: "declared" | "unknown";
   warnings: string[];
 };
 
@@ -57,14 +58,12 @@ export function evaluateQuarterlyBudgetPacing(
   categoryCode: string,
   at: Date = new Date()
 ): QuarterlyPacingResult {
-  const overlay =
-    getPaceBudgetOverlay(participantId, categoryCode) ??
-    defaultPaceBudgetOverlay(participantId, categoryCode);
+  const overlay = getPaceBudgetOverlay(participantId, categoryCode);
 
-  const planStart = overlay.planStartDate
+  const planStart = overlay?.planStartDate
     ? new Date(overlay.planStartDate)
     : null;
-  const planEnd = overlay.planEndDate ? new Date(overlay.planEndDate) : null;
+  const planEnd = overlay?.planEndDate ? new Date(overlay.planEndDate) : null;
 
   const window =
     planStart &&
@@ -74,10 +73,6 @@ export function evaluateQuarterlyBudgetPacing(
       ? ninetyDayWindowFromPlan(planStart, planEnd, at) ??
         calendarQuarterBounds(at)
       : calendarQuarterBounds(at);
-
-  const allocation = overlay.quarterlyAllocationAUD ?? 5_000;
-  const spent = overlay.quarterSpentAUD ?? 0;
-  const remaining = Math.max(0, allocation - spent);
 
   const totalDays = Math.max(
     1,
@@ -95,6 +90,31 @@ export function evaluateQuarterlyBudgetPacing(
     Math.ceil((window.end.getTime() - at.getTime()) / 86_400_000)
   );
 
+  if (!overlay || overlay.quarterlyAllocationAUD === undefined) {
+    return {
+      participantId,
+      categoryCode,
+      quarterLabel: window.label,
+      periodStart: window.start.toISOString(),
+      periodEnd: window.end.toISOString(),
+      daysRemaining,
+      daysElapsed,
+      quarterlyAllocationAUD: null,
+      quarterSpentAUD: null,
+      remainingAUD: null,
+      burnRatePerDayAUD: null,
+      safeDailyThresholdAUD: null,
+      bookingAllowed: null,
+      budgetEvidence: "unknown",
+      warnings: [
+        "No quarterly allocation is recorded for this category, so pacing can't be checked. Check the plan budget with the participant or their plan manager.",
+      ],
+    };
+  }
+
+  const allocation = overlay.quarterlyAllocationAUD;
+  const spent = overlay.quarterSpentAUD ?? 0;
+  const remaining = Math.max(0, allocation - spent);
   const burnRatePerDayAUD = spent / daysElapsed;
   const safeDailyThresholdAUD = (allocation / 90) * 1.25;
   const projectedEndSpend = burnRatePerDayAUD * totalDays;
@@ -130,6 +150,7 @@ export function evaluateQuarterlyBudgetPacing(
     burnRatePerDayAUD: Math.round(burnRatePerDayAUD * 100) / 100,
     safeDailyThresholdAUD: Math.round(safeDailyThresholdAUD * 100) / 100,
     bookingAllowed: remaining > 0,
+    budgetEvidence: "declared",
     warnings,
   };
 }

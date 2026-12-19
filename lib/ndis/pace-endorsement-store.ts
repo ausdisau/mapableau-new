@@ -1,6 +1,9 @@
 /**
  * Scaffold in-memory PACE budget / quarterly pacing overlay.
  * No Prisma table (feature freeze).
+ *
+ * Values here are recorded by people in MapAble ("declared"), never NDIA data.
+ * When nothing is recorded the budget is unknown: there is no default figure.
  */
 
 export type PaceBudgetOverlay = {
@@ -35,26 +38,4 @@ export function getPaceBudgetOverlay(
   categoryCode: string
 ): PaceBudgetOverlay | null {
   return overlays.get(key(participantId, categoryCode)) ?? null;
-}
-
-export function defaultPaceBudgetOverlay(
-  participantId: string,
-  categoryCode: string
-): PaceBudgetOverlay {
-  const existing = getPaceBudgetOverlay(participantId, categoryCode);
-  if (existing) return existing;
-  const now = new Date();
-  const planStart = new Date(now.getFullYear(), 0, 1);
-  const planEnd = new Date(now.getFullYear(), 11, 31);
-  return {
-    participantId,
-    supportCategoryCode: categoryCode,
-    expirationDate: planEnd.toISOString(),
-    remainingCategoryBudget: 12_000,
-    totalCategoryBudget: 20_000,
-    planStartDate: planStart.toISOString(),
-    planEndDate: planEnd.toISOString(),
-    quarterlyAllocationAUD: 5_000,
-    quarterSpentAUD: 1_200,
-  };
 }

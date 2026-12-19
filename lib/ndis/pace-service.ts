@@ -1,7 +1,4 @@
-import {
-  defaultPaceBudgetOverlay,
-  getPaceBudgetOverlay,
-} from "@/lib/ndis/pace-endorsement-store";
+import { getPaceBudgetOverlay } from "@/lib/ndis/pace-endorsement-store";
 import { prisma } from "@/lib/prisma";
 
 export type PaceEndorsementStatus =
@@ -17,9 +14,11 @@ export type PaceEndorsementVerification = {
     ndisNumber: string | null;
     supportCategoryCode: string;
     endorsedProviderId: string | null;
-    expirationDate: string;
-    remainingCategoryBudget: number;
-    totalCategoryBudget: number;
+    expirationDate: string | null;
+    remainingCategoryBudget: number | null;
+    totalCategoryBudget: number | null;
+    /** "declared": recorded in MapAble. "unknown": nothing recorded. Never NDIA-confirmed yet. */
+    budgetEvidence: "declared" | "unknown";
   };
   warnings: string[];
 };
@@ -44,22 +43,24 @@ export async function verifyPaceEndorsement(
     },
   });
 
-  const overlay =
-    getPaceBudgetOverlay(participantId, categoryCode) ??
-    defaultPaceBudgetOverlay(participantId, categoryCode);
+  // No default figures: without a recorded budget, the budget is unknown.
+  const overlay = getPaceBudgetOverlay(participantId, categoryCode);
 
   let status = mapRelationshipStatus(relationship?.status);
-  const expiration = new Date(overlay.expirationDate);
-  if (Number.isFinite(expiration.getTime()) && expiration.getTime() < Date.now()) {
+  const expiration = overlay ? new Date(overlay.expirationDate) : null;
+  if (expiration && Number.isFinite(expiration.getTime()) && expiration.getTime() < Date.now()) {
     status = "EXPIRED";
   }
 
   const warnings: string[] = [];
-  const budgetRatio =
-    overlay.totalCategoryBudget > 0
-      ? overlay.remainingCategoryBudget / overlay.totalCategoryBudget
-      : 0;
-  if (budgetRatio < 0.1) {
+  if (!overlay) {
+    warnings.push(
+      "No plan budget is recorded for this category, so the budget is unknown. Check it with the participant or their plan manager."
+    );
+  } else if (
+    overlay.totalCategoryBudget > 0 &&
+    overlay.remainingCategoryBudget / overlay.totalCategoryBudget < 0.1
+  ) {
     warnings.push(
       "Remaining category budget is below 10% — review plan funding before claiming."
     );
@@ -84,12 +85,13 @@ export async function verifyPaceEndorsement(
     authorized,
     status,
     profile: {
-      ndisNumber: overlay.ndisNumber ?? null,
+      ndisNumber: overlay?.ndisNumber ?? null,
       supportCategoryCode: categoryCode,
       endorsedProviderId: relationship?.providerOrgId ?? null,
-      expirationDate: overlay.expirationDate,
-      remainingCategoryBudget: overlay.remainingCategoryBudget,
-      totalCategoryBudget: overlay.totalCategoryBudget,
+      expirationDate: overlay?.expirationDate ?? null,
+      remainingCategoryBudget: overlay?.remainingCategoryBudget ?? null,
+      totalCategoryBudget: overlay?.totalCategoryBudget ?? null,
+      budgetEvidence: overlay ? "declared" : "unknown",
     },
     warnings,
   };

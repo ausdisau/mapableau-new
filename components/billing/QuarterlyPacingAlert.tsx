@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 
 type Pacing = {
   quarterLabel: string;
-  remainingAUD: number;
+  /** Null when no budget is recorded: the budget is unknown, never a default. */
+  remainingAUD: number | null;
   daysRemaining: number;
-  bookingAllowed: boolean;
+  bookingAllowed: boolean | null;
   warnings: string[];
-  quarterlyAllocationAUD: number;
-  quarterSpentAUD: number;
+  quarterlyAllocationAUD: number | null;
+  quarterSpentAUD: number | null;
+  budgetEvidence?: "declared" | "unknown";
 };
 
 type PaceCheckResponse = {
@@ -99,17 +101,31 @@ export function QuarterlyPacingAlert({
       <h2 className="font-heading text-lg font-semibold">
         Quarterly PACE pacing
       </h2>
-      <p className="text-sm">
-        {pacing.quarterLabel} Balance: $
-        {pacing.remainingAUD.toLocaleString("en-AU", {
-          minimumFractionDigits: 0,
-          maximumFractionDigits: 2,
-        })}{" "}
-        remaining — {pacing.daysRemaining} days left
-      </p>
+      {pacing.remainingAUD === null ||
+      pacing.quarterlyAllocationAUD === null ||
+      pacing.quarterSpentAUD === null ? (
+        <p className="text-sm">
+          {pacing.quarterLabel} Balance: unknown — no budget is recorded for
+          this category. {pacing.daysRemaining} days left in the period.
+        </p>
+      ) : (
+        <>
+          <p className="text-sm">
+            {pacing.quarterLabel} Balance: $
+            {pacing.remainingAUD.toLocaleString("en-AU", {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 2,
+            })}{" "}
+            remaining — {pacing.daysRemaining} days left
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Spent ${pacing.quarterSpentAUD.toLocaleString("en-AU")} of $
+            {pacing.quarterlyAllocationAUD.toLocaleString("en-AU")} allocation,
+            as recorded in MapAble (not confirmed by the NDIA).
+          </p>
+        </>
+      )}
       <p className="text-xs text-muted-foreground">
-        Spent ${pacing.quarterSpentAUD.toLocaleString("en-AU")} of $
-        {pacing.quarterlyAllocationAUD.toLocaleString("en-AU")} allocation.
         Endorsed: {data.endorsed ? "yes" : "no"}
         {data.consentRequestQueued ? " · consent request queued" : ""}
       </p>
@@ -124,7 +140,7 @@ export function QuarterlyPacingAlert({
           ))}
         </ul>
       ) : null}
-      {!pacing.bookingAllowed ? (
+      {pacing.bookingAllowed === false ? (
         <p className="text-sm font-medium text-destructive" role="status">
           New bookings blocked — quarterly balance exhausted.
         </p>

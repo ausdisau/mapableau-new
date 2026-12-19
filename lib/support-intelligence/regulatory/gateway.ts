@@ -1,3 +1,4 @@
+import type { NdisEvidence } from "@/lib/ndis/sdk/evidence";
 import {
   NDIS_COMPLIANCE_ACTIONS_URL,
   NDIS_PROVIDER_REGISTER_URL,
@@ -25,7 +26,27 @@ export type RegulatoryLookupInput = {
   directoryActive?: unknown;
   sourceDate?: string | null;
   actorUserId?: string | null;
+  /**
+   * Register evidence from the NDIS evidence SDK: a recorded check of the
+   * Commission's register search, or a dated Part 3 register file.
+   */
+  registerEvidence?: NdisEvidence<unknown> | null;
 };
+
+const ADVERSE_REGISTER_VALUES = new Set(["Suspended", "Revoked", "Refused", "Removed"]);
+
+/** True when register evidence shows a status a person must review. */
+function registerNeedsReview(evidence: NdisEvidence<unknown>): boolean {
+  const value = evidence.value as
+    | { status?: string; progress?: string; groups?: Array<{ groupStatus?: string }> }
+    | null;
+  if (!value) return false;
+  return (
+    ADVERSE_REGISTER_VALUES.has(value.status ?? "") ||
+    ADVERSE_REGISTER_VALUES.has(value.progress ?? "") ||
+    (value.groups ?? []).some((group) => ADVERSE_REGISTER_VALUES.has(group.groupStatus ?? ""))
+  );
+}
 
 export type RegulatoryLookupResult =
   | {
@@ -67,11 +88,15 @@ export async function lookupRegulatoryEvidence(
     input.providerName ?? "",
     String(input.directoryActive ?? ""),
     input.sourceDate ?? "",
+    input.registerEvidence
+      ? `${input.registerEvidence.source}|${input.registerEvidence.state}|${input.registerEvidence.observedAt ?? ""}|${JSON.stringify(input.registerEvidence.value)}`
+      : "",
   ]);
   const cached = getCached<Exclude<RegulatoryLookupResult, SupportIntelligenceDenied>>(ck);
   if (cached) return cached;
 
   const directoryActivity = parseDirectoryActivity(input.directoryActive);
+  const registerEvidence = input.registerEvidence ?? null;
   const claims: Claim[] = [
     {
       field: "directory_activity",
@@ -85,14 +110,25 @@ export async function lookupRegulatoryEvidence(
       note: "Imported directory activity is not live Commission registration.",
       checkedAt: new Date().toISOString(),
     },
-    {
-      field: "commission_registration",
-      value: null,
-      state: "unknown",
-      evidenceUrl: NDIS_PROVIDER_REGISTER_URL,
-      note: "Live registration must be confirmed via the official register.",
-      checkedAt: new Date().toISOString(),
-    },
+    registerEvidence && registerEvidence.state !== "unknown"
+      ? {
+          field: "commission_registration",
+          value: registerEvidence.value,
+          state: registerEvidence.state,
+          evidenceUrl: NDIS_PROVIDER_REGISTER_URL,
+          note: registerEvidence.note,
+          checkedAt: registerEvidence.observedAt
+            ? new Date(registerEvidence.observedAt).toISOString()
+            : new Date().toISOString(),
+        }
+      : {
+          field: "commission_registration",
+          value: null,
+          state: "unknown",
+          evidenceUrl: NDIS_PROVIDER_REGISTER_URL,
+          note: "Live registration must be confirmed via the official register.",
+          checkedAt: new Date().toISOString(),
+        },
     {
       field: "enforcement_actions",
       value: null,
@@ -115,6 +151,16 @@ export async function lookupRegulatoryEvidence(
     humanReviewReasons.push("regulatory_conflict");
   }
 
+  const addReason = (reason: HumanReviewReason) => {
+    if (!humanReviewReasons.includes(reason)) humanReviewReasons.push(reason);
+  };
+  if (registerEvidence?.state === "conflict" || (registerEvidence && registerNeedsReview(registerEvidence))) {
+    addReason("regulatory_conflict");
+  }
+  if (registerEvidence?.state === "stale") {
+    addReason("stale_registration_signal");
+  }
+
   if (input.sourceDate) {
     const ageMs = Date.now() - new Date(input.sourceDate).getTime();
     if (Number.isFinite(ageMs) && ageMs > 365 * 24 * 60 * 60 * 1000) {
@@ -125,7 +171,7 @@ export async function lookupRegulatoryEvidence(
         note: "Directory source date older than 12 months.",
         checkedAt: new Date().toISOString(),
       });
-      humanReviewReasons.push("stale_registration_signal");
+      addReason("stale_registration_signal");
     }
   }
 
@@ -145,7 +191,7 @@ export async function lookupRegulatoryEvidence(
     ok: true,
     registration: humanReviewReasons.includes("regulatory_conflict")
       ? "conflict"
-      : "unknown",
+      : registerEvidence?.state ?? "unknown",
     enforcement: "unknown",
     directoryActivity,
     claims,
