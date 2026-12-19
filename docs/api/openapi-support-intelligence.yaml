@@ -41,13 +41,21 @@ paths:
       description: |
         Requires an authenticated participant (or admin) session.
         `participantId` is always the session user — never accepted from the body.
+        Consent is stored and revocable: the first `consentDraftProcessing: true`
+        records it (with a receipt); later requests rely on the stored record.
+        `consentWithdrawn: true` revokes it. Without stored consent or a tick,
+        the request is refused with `consent_missing`.
+        `essentialAreas` are hard filters: providers whose directory listing does
+        not declare a matching service are left out, never softened into a
+        preference. Results come in a daily rotation unless `ordering` is
+        `service_overlap`; `displayRank` is a position, not a recommendation.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [answers, consentDraftProcessing]
+              required: [answers]
               properties:
                 answers:
                   type: array
@@ -59,18 +67,28 @@ paths:
                       intensity:
                         type: string
                         enum: [a_little, some, a_lot, all_the_time]
-                consentDraftProcessing: { type: boolean, enum: [true] }
+                essentialAreas:
+                  type: array
+                  maxItems: 6
+                  items: { type: string }
+                ordering:
+                  type: string
+                  enum: [rotate, service_overlap]
+                consentDraftProcessing: { type: boolean }
                 consentWithdrawn: { type: boolean }
                 useSyntheticProviders: { type: boolean }
       responses:
         "200":
-          description: Explainable candidates; operational actions denied
+          description: >-
+            Explainable candidates with a per-need ledger, essential-need
+            exclusion counts, requirementsKept, noSafeMatch and the ordering
+            used; operational actions denied
         "400":
-          description: Validation or consent failure
+          description: Validation failure
         "401":
           description: Unauthenticated
         "403":
-          description: Capability disabled, withdrawn consent, or forbidden role
+          description: Capability disabled, missing or withdrawn consent, or forbidden role
   /api/support-intelligence/regulatory:
     get:
       summary: Regulatory Evidence Gateway lookup (session required)

@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import type { CurrentUser } from "@/lib/auth/current-user";
 
-import { buildCareSupportIntelligence } from "../../care/support-intelligence-service";
+import {
+  buildCareSupportIntelligence,
+  CARE_RECORDS_CONSENT,
+  careSupportIntelligenceRequestSchema,
+} from "../../care/support-intelligence-service";
+import { buildSessionConsent, hasSessionConsent } from "../../consent/session-consent";
 
 import type {
   AppointmentEvent,
@@ -73,9 +78,18 @@ export async function buildAppointmentMission(params: {
     }),
   );
 
+  // Consent comes only from the participant's own authority choices for this mission.
+  const consentScopes = buildSessionConsent({
+    modules: params.request.authority.includeExistingRecords ? ["care"] : [],
+    includeAccessibilityProfile: params.request.authority.includeAccessibilityProfile,
+  });
+  const existingRecordsRead =
+    params.request.authority.includeExistingRecords &&
+    hasSessionConsent(consentScopes, CARE_RECORDS_CONSENT);
   const supportIntelligence = await buildCareSupportIntelligence({
     user: params.user,
-    request: {
+    consentScopes,
+    request: careSupportIntelligenceRequestSchema.parse({
       goal: params.request.outcome,
       supportContext: "health",
       desiredStartAt: params.request.appointment.startAt,
@@ -84,11 +98,11 @@ export async function buildAppointmentMission(params: {
       communicationPreferences: params.request.care.communicationPreferences,
       accessRequirements: params.request.care.accessRequirements,
       region: null,
-      linkedTransportRequired: params.request.transport.required,
+      linkedTransport: params.request.transport.required ? "required" : "not_required",
       highIntensitySupportRequested: params.request.care.highIntensitySupport,
       backupPreference: params.request.care.backupPreference,
       includeExistingRecords: params.request.authority.includeExistingRecords,
-    },
+    }),
   });
 
   state = reduceAppointmentMission(
@@ -106,6 +120,7 @@ export async function buildAppointmentMission(params: {
       entityId: null,
       payload: {
         readiness: supportIntelligence.readiness,
+        existingRecordsRead,
         checks: supportIntelligence.checks,
         decisionsRequired: supportIntelligence.decisionsRequired,
       },

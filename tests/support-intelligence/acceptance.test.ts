@@ -293,6 +293,106 @@ describe("Support Intelligence v0.1 acceptance", () => {
     if (!match.ok) expect(match.reasonCode).toBe("consent_withdrawn");
   });
 
+  function providerRecord(sourceId: string, services: string[]) {
+    return {
+      ...SYNTHETIC_SPIDER_FIXTURES[0]!,
+      sourceId,
+      providerName: `Synthetic provider ${sourceId}`,
+      isDemo: false,
+      abn: "51824753556",
+      services,
+    };
+  }
+
+  it("treats essential needs as hard filters and keeps them when nothing fits", async () => {
+    enableAll();
+    const sna = prepareSnaForMatching({
+      participantId: "p1",
+      consentDraftProcessing: true,
+      answers: [{ domainId: "self_care", intensity: "some" }],
+    });
+    if (!sna.ok) throw new Error("sna");
+
+    const match = await runServiceMatching({
+      sna,
+      essentialAreas: ["self_care"],
+      sources: [
+        { record: providerRecord("community-only", ["Community participation"]), orgEligible: true, directoryActive: 1 },
+        { record: providerRecord("no-services", []), orgEligible: true, directoryActive: 1 },
+      ],
+    });
+
+    expect(match.ok).toBe(true);
+    if (!match.ok) return;
+    expect(match.candidates).toHaveLength(0);
+    expect(match.noSafeMatch).toBe(true);
+    expect(match.requirementsKept).toEqual(["self_care"]);
+    expect(match.essentialExclusions).toEqual({
+      essential_need_not_listed: 1,
+      essential_need_unknown: 1,
+    });
+  });
+
+  it("returns a per-need ledger for providers that declare every essential need", async () => {
+    enableAll();
+    const sna = prepareSnaForMatching({
+      participantId: "p1",
+      consentDraftProcessing: true,
+      answers: [{ domainId: "self_care", intensity: "some" }],
+    });
+    if (!sna.ok) throw new Error("sna");
+
+    const match = await runServiceMatching({
+      sna,
+      essentialAreas: ["self_care"],
+      sources: [
+        { record: providerRecord("personal-care", ["Daily personal activities"]), orgEligible: true, directoryActive: 1 },
+      ],
+    });
+
+    expect(match.ok).toBe(true);
+    if (!match.ok) return;
+    expect(match.candidates).toHaveLength(1);
+    expect(match.candidates[0]?.needs).toEqual([
+      expect.objectContaining({ need: "self_care", known: true, met: "yes", evidence: "declared" }),
+    ]);
+    expect(match.noSafeMatch).toBe(false);
+  });
+
+  it("orders by daily rotation unless the participant chooses service overlap", async () => {
+    enableAll();
+    const sna = prepareSnaForMatching({
+      participantId: "p1",
+      consentDraftProcessing: true,
+      answers: [
+        { domainId: "self_care", intensity: "some" },
+        { domainId: "community_social_civic_life", intensity: "some" },
+      ],
+    });
+    if (!sna.ok) throw new Error("sna");
+    const sources = [
+      providerRecord("a", ["Community participation"]),
+      providerRecord("b", ["Daily personal activities", "Community participation"]),
+      providerRecord("c", ["Daily personal activities"]),
+      providerRecord("d", ["Support coordination"]),
+      providerRecord("e", ["Daily personal activities", "Community participation"]),
+    ].map((record) => ({ record, orgEligible: true, directoryActive: 1 }));
+
+    const rotated = await runServiceMatching({ sna, sources, orderingSeed: "p1:2026-12-19" });
+    const repeat = await runServiceMatching({ sna, sources, orderingSeed: "p1:2026-12-19" });
+    const byOverlap = await runServiceMatching({ sna, sources, ordering: "service_overlap" });
+    if (!rotated.ok || !repeat.ok || !byOverlap.ok) throw new Error("match");
+
+    expect(rotated.ordering.method).toBe("rotate");
+    expect(rotated.candidates.map((c) => c.displayRank)).toEqual([1, 2, 3, 4, 5]);
+    expect(rotated.candidates.map((c) => c.entityId)).toEqual(repeat.candidates.map((c) => c.entityId));
+
+    expect(byOverlap.ordering.method).toBe("service_overlap");
+    expect(byOverlap.ordering.explanation).toContain("because you chose that order");
+    const scores = byOverlap.candidates.map((c) => c.preferenceScore ?? 0);
+    expect(scores).toEqual([...scores].sort((x, y) => y - x));
+  });
+
   it("suppresses small-cell demand aggregates", () => {
     enableAll();
     const result = aggregateSupportDemand({
