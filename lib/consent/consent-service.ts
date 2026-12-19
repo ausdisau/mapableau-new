@@ -186,6 +186,37 @@ export async function listConsentsForParticipant(subjectUserId: string) {
   }));
 }
 
+/** Latest consent record a participant gave for one exact purpose, if any. */
+export async function findLatestConsentIdForPurpose(
+  subjectUserId: string,
+  purpose: string,
+): Promise<string | null> {
+  const record = await prisma.consentRecord.findFirst({
+    where: { subjectUserId, purpose },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  return record?.id ?? null;
+}
+
+/**
+ * Revokes every active consent a participant gave for one exact purpose.
+ * Returns how many were revoked.
+ */
+export async function revokeActiveConsentsForPurpose(
+  subjectUserId: string,
+  purpose: string,
+): Promise<number> {
+  const records = await prisma.consentRecord.findMany({
+    where: { subjectUserId, purpose, status: "active" },
+    select: { id: true },
+  });
+  for (const record of records) {
+    await revokeConsent(record.id, subjectUserId);
+  }
+  return records.length;
+}
+
 export function isConsentActive(
   status: string,
   expiryDate: Date | null

@@ -58,7 +58,7 @@ judges funding or eligibility, or gives clinical advice. Authority ceiling: L2
 ## Live commitments
 
 Turned on by `MAPABLE_CARE_MATCHING_COMMIT_ENABLED`, which also needs live data.
-The code is in `lib/care/matching/live-commitment.ts`. There is no new table: it
+The code is in `lib/care/matching/live-commitment.ts` and, for the worker brief, `lib/care/matching/shift-brief.ts`. Consent records are read and revoked only through `lib/consent/consent-service.ts`. There is no new table: it
 reuses the existing shift-offer flow.
 
 1. **Consent first.** A consent record goes to the worker's organisation for
@@ -98,7 +98,8 @@ reuses the existing shift-offer flow.
 | Service | `lib/care/matching/service.ts` |
 | Synthetic first slice | `lib/care/matching/synthetic.ts` |
 | Flags | `lib/config/care-matching.ts` |
-| Live commitment, withdraw, worker brief | `lib/care/matching/live-commitment.ts` |
+| Live commitment and withdraw | `lib/care/matching/live-commitment.ts` |
+| Worker brief (read, consent check, receipt) | `lib/care/matching/shift-brief.ts` |
 | API | `POST /api/care/matching`, `POST /api/care/matching/commit`, `POST /api/care/matching/commitments/:id/withdraw`, `GET /api/worker/shift-offers/:id/brief` |
 | Page | `/care/match` (`components/care/matching/CareMatchPlanner.tsx`) |
 | Tests | `tests/care-matching-scheduling.test.ts`, `tests/care-matching-live-commitment.test.ts` |

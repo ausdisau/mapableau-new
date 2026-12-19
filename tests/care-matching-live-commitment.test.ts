@@ -5,6 +5,8 @@ vi.mock("@/lib/audit/audit-event-service", () => ({ createAuditEvent: vi.fn() })
 vi.mock("@/lib/consent/consent-service", () => ({
   grantConsent: vi.fn(async () => ({ id: "consent-1" })),
   revokeConsent: vi.fn(async () => ({})),
+  findLatestConsentIdForPurpose: vi.fn(async () => null),
+  revokeActiveConsentsForPurpose: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/consent/exact-purpose-check", () => ({ checkExactPurposeConsent: vi.fn() }));
 vi.mock("@/lib/trust/fabric/receipt-service", () => ({ recordDisclosureReceipt: vi.fn() }));
@@ -12,13 +14,11 @@ vi.mock("@/lib/prisma", () => {
   const shiftOffer = { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() };
   const careShift = { create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() };
   const careRequest = { create: vi.fn(), updateMany: vi.fn() };
-  const consentRecord = { findFirst: vi.fn(), findMany: vi.fn() };
   return {
     prisma: {
       shiftOffer,
       careShift,
       careRequest,
-      consentRecord,
       $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
         callback({ shiftOffer, careShift, careRequest }),
       ),
@@ -31,13 +31,18 @@ import {
   briefPurpose,
   commitCareMatchLive,
   commitmentKeyBase,
-  readShiftBriefForWorker,
   requestTypeFor,
   withdrawCareMatchCommitment,
   type LiveCommitInput,
 } from "@/lib/care/matching/live-commitment";
+import { readShiftBriefForWorker } from "@/lib/care/matching/shift-brief";
 import { workerAcceptShiftOffer } from "@/lib/care/shift-offer-service";
-import { grantConsent, revokeConsent } from "@/lib/consent/consent-service";
+import {
+  findLatestConsentIdForPurpose,
+  grantConsent,
+  revokeActiveConsentsForPurpose,
+  revokeConsent,
+} from "@/lib/consent/consent-service";
 import { checkExactPurposeConsent } from "@/lib/consent/exact-purpose-check";
 import { prisma } from "@/lib/prisma";
 import { recordDisclosureReceipt } from "@/lib/trust/fabric/receipt-service";
@@ -115,7 +120,7 @@ describe("live commitment", () => {
       { id: "offer-1", status: "awaiting_worker", payloadHash: hash, careShift: { careRequestId: "request-1" } },
       { id: "offer-2", status: "awaiting_worker", payloadHash: hash, careShift: { careRequestId: "request-1" } },
     ] as never);
-    vi.mocked(prisma.consentRecord.findFirst).mockResolvedValue({ id: "consent-1" } as never);
+    vi.mocked(findLatestConsentIdForPurpose).mockResolvedValue("consent-1");
 
     const second = await commitCareMatchLive(input);
     expect(second).toMatchObject({ replayed: true, careRequestId: first.careRequestId, offerIds: first.offerIds });
@@ -177,16 +182,14 @@ describe("withdraw", () => {
       { id: "offer-1", status: "awaiting_worker", idempotencyKey: "cm:abc123:occ-1", careShiftId: "shift-1" },
     ] as never);
     vi.mocked(prisma.shiftOffer.updateMany).mockResolvedValue({ count: 1 } as never);
-    vi.mocked(prisma.consentRecord.findMany).mockResolvedValue([{ id: "consent-1" }] as never);
+    vi.mocked(revokeActiveConsentsForPurpose).mockResolvedValue(1);
 
     const result = await withdrawCareMatchCommitment({ participantId: "participant-1", careRequestId: "request-1" });
     expect(result).toEqual({ withdrawnOffers: 1, acceptedShiftsUnchanged: 0, consentsRevoked: 1 });
     expect(prisma.careShift.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "shift-1", workerProfileId: null } }),
     );
-    expect(prisma.consentRecord.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ purpose: briefPurpose("abc123") }) }),
-    );
+    expect(revokeActiveConsentsForPurpose).toHaveBeenCalledWith("participant-1", briefPurpose("abc123"));
   });
 
   it("leaves accepted shifts and their consent alone", async () => {
