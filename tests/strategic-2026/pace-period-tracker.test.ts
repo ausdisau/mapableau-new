@@ -52,6 +52,32 @@ describe("evaluateQuarterlyBudgetPacing", () => {
     expect(result.warnings.some((w) => /exhausted/i.test(w))).toBe(true);
   });
 
+  it("reports an unknown budget instead of inventing one", () => {
+    const result = evaluateQuarterlyBudgetPacing(
+      "no-budget",
+      "0001",
+      new Date("2026-07-15T12:00:00.000Z")
+    );
+    expect(result.budgetEvidence).toBe("unknown");
+    expect(result.quarterlyAllocationAUD).toBeNull();
+    expect(result.remainingAUD).toBeNull();
+    expect(result.bookingAllowed).toBeNull();
+    expect(result.warnings.join(" ")).toMatch(/no quarterly allocation is recorded/i);
+  });
+
+  it("marks recorded budgets as declared, not NDIA-confirmed", () => {
+    seedPaceBudgetOverlay({
+      participantId: "p4",
+      supportCategoryCode: "0001",
+      expirationDate: "2026-12-31T00:00:00.000Z",
+      remainingCategoryBudget: 8000,
+      totalCategoryBudget: 20000,
+      quarterlyAllocationAUD: 5000,
+      quarterSpentAUD: 0,
+    });
+    expect(evaluateQuarterlyBudgetPacing("p4", "0001").budgetEvidence).toBe("declared");
+  });
+
   it("warns when burn exceeds safe daily threshold", () => {
     seedPaceBudgetOverlay({
       participantId: "p3",
@@ -72,7 +98,7 @@ describe("evaluateQuarterlyBudgetPacing", () => {
       new Date("2026-01-05T12:00:00.000Z")
     );
     expect(result.burnRatePerDayAUD).toBeGreaterThan(
-      result.safeDailyThresholdAUD
+      result.safeDailyThresholdAUD ?? Number.POSITIVE_INFINITY
     );
     expect(result.warnings.some((w) => /burn/i.test(w))).toBe(true);
   });

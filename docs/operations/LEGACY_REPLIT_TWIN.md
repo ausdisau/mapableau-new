@@ -23,7 +23,7 @@
 | # | Feature | Target | Status |
 | --- | --- | --- | --- |
 | 1 | AI chat guardrails & safeguarding | `lib/chat/guardrails/` (+ API routes still in `ports/`) | in progress |
-| 2 | NDIS PRODA API | `lib/ndis/proda-client.ts` (+ routes in `ports/`) | in progress |
+| 2 | NDIS PRODA API | Retired: client-secret PRODA and guessed NDIA paths (ADR-002). NDIS facts now come through `lib/ndis/sdk` | retired |
 | 3 | Orb usage metering | `ports/.../lib/orb/client.ts` (needs `orb-billing` dep) | tracked |
 | 4 | BECS + auto-debit | `lib/billing/auto-debit.ts` (+ routes/schema in `ports/`) | in progress |
 | 5 | Grocery supplier adapters | `lib/grocery/supplier/` (+ routes/schema in `ports/`) | in progress |
