@@ -34,8 +34,6 @@ const SHARE_FIELDS: Array<{ key: string; label: string; defaultOn: boolean }> = 
   { key: "communication_summary", label: "How to communicate with you", defaultOn: true },
   { key: "what_matters_today", label: "What matters to you for this support", defaultOn: true },
   { key: "access_requirements", label: "Your access requirements for this support", defaultOn: false },
-  { key: "meeting_point", label: "Where to meet you", defaultOn: false },
-  { key: "phone_number", label: "Your phone number", defaultOn: false },
 ];
 
 const MET_TEXT = { yes: "Meets", no: "Does not meet", unknown: "Unknown" } as const;
@@ -109,7 +107,11 @@ export function CareMatchPlanner() {
   const [lastRequest, setLastRequest] = useState<Record<string, unknown> | null>(null);
   const [chosen, setChosen] = useState<{ workerProfileId: string; displayName: string; occurrenceIds: string[] } | null>(null);
   const [shareFields, setShareFields] = useState<string[]>(SHARE_FIELDS.filter((f) => f.defaultOn).map((f) => f.key));
-  const [commitState, setCommitState] = useState<{ status: "idle" | "sending" | "done" | "error"; message?: string }>({ status: "idle" });
+  const [commitState, setCommitState] = useState<{
+    status: "idle" | "sending" | "done" | "error" | "withdrawn";
+    message?: string;
+    careRequestId?: string;
+  }>({ status: "idle" });
   const commitKey = useRef<string | null>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
 
@@ -214,12 +216,45 @@ export function CareMatchPlanner() {
         setCommitState({ status: "error", message: data.error ?? "Nothing was committed." });
         return;
       }
-      setCommitState({
-        status: "done",
-        message: `Request sent to ${chosen.displayName} for ${chosen.occurrenceIds.length} time${chosen.occurrenceIds.length === 1 ? "" : "s"}. This is simulated: no booking or payment was made. ${chosen.displayName} must accept first.`,
-      });
+      const times = `${chosen.occurrenceIds.length} time${chosen.occurrenceIds.length === 1 ? "" : "s"}`;
+      setCommitState(
+        data.mode === "live"
+          ? {
+              status: "done",
+              careRequestId: data.careRequestId,
+              message: `Request sent to ${chosen.displayName} for ${times}. Nothing is booked until ${chosen.displayName} accepts. You can withdraw until then.`,
+            }
+          : {
+              status: "done",
+              message: `Practice request recorded for ${chosen.displayName} for ${times}. Nobody was contacted and no booking or payment was made.`,
+            },
+      );
     } catch {
       setCommitState({ status: "error", message: "Nothing was committed. Check your connection and try again." });
+    }
+  }
+
+  async function withdraw() {
+    if (!commitState.careRequestId) return;
+    try {
+      const response = await fetch(
+        `/api/care/matching/commitments/${encodeURIComponent(commitState.careRequestId)}/withdraw`,
+        { method: "POST" },
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setCommitState((state) => ({ ...state, status: "error", message: data.error ?? "Could not withdraw." }));
+        return;
+      }
+      setCommitState({
+        status: "withdrawn",
+        message:
+          data.acceptedShiftsUnchanged > 0
+            ? `Withdrawn ${data.withdrawnOffers} time(s). ${data.acceptedShiftsUnchanged} time(s) were already accepted; to cancel those, talk to a person.`
+            : "Withdrawn. The worker can no longer accept, and your shared details are no longer available to them.",
+      });
+    } catch {
+      setCommitState((state) => ({ ...state, status: "error", message: "Could not withdraw. Check your connection and try again." }));
     }
   }
 
@@ -699,10 +734,14 @@ export function CareMatchPlanner() {
                     <li>Only the ticked items, only with this worker, only for this support.</li>
                     <li>Their access ends when the last shift ends.</li>
                     <li>The worker must accept. You can withdraw before they do.</li>
-                    <li>This is practice: no booking or payment is made.</li>
+                    {plan.dataSource === "synthetic" ? (
+                      <li>This is practice: nobody is contacted and no booking or payment is made.</li>
+                    ) : (
+                      <li>Nothing is booked until the worker accepts. No payment is made here.</li>
+                    )}
                   </ul>
                   <div className="flex flex-wrap gap-3">
-                    <Button type="button" loading={commitState.status === "sending"} disabled={commitState.status === "sending" || commitState.status === "done"} onClick={() => void confirmCommitment()}>
+                    <Button type="button" loading={commitState.status === "sending"} disabled={commitState.status === "sending" || commitState.status === "done" || commitState.status === "withdrawn"} onClick={() => void confirmCommitment()}>
                       Send request to {chosen.displayName}
                     </Button>
                     <Button type="button" variant="ghost" onClick={() => setChosen(null)}>
@@ -713,6 +752,11 @@ export function CareMatchPlanner() {
                     <p role={commitState.status === "error" ? "alert" : "status"} className="rounded-lg border p-3">
                       {commitState.message}
                     </p>
+                  ) : null}
+                  {commitState.status === "done" && commitState.careRequestId ? (
+                    <Button type="button" variant="outline" onClick={() => void withdraw()}>
+                      Withdraw this request
+                    </Button>
                   ) : null}
                 </CardContent>
               </Card>

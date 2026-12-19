@@ -186,6 +186,19 @@ export async function workerAcceptShiftOffer(input: {
       include: { careShift: true },
     });
     if (!offer) throw new Error("SHIFT_OFFER_ACCEPTANCE_INVALID");
+    // Two open offers can overlap (e.g. from two participants). Accepting one
+    // must not double-book the worker.
+    const clash = await tx.careShift.findFirst({
+      where: {
+        workerProfileId: offer.workerProfileId,
+        id: { not: offer.careShiftId },
+        status: { notIn: ["cancelled", "completed"] },
+        startAt: { lt: offer.careShift.endAt },
+        endAt: { gt: offer.careShift.startAt },
+      },
+      select: { id: true },
+    });
+    if (clash) throw new Error("SHIFT_OFFER_WORKER_CONFLICT");
     const claimed = await tx.shiftOffer.updateMany({
       where: { id: offer.id, status: "awaiting_worker" },
       data: { status: "accepted", workerRespondedAt: new Date() },
