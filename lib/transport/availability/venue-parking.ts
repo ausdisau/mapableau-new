@@ -219,26 +219,29 @@ export async function readVenueParking(
 ): Promise<VenueParkingFacts> {
   const owners = await venueOwnerIds(placeId);
   if (owners.length === 0) return foldVenueParking([], now);
-  const rows = await prisma.accessObservationRecord.findMany({
-    where: {
-      placeId,
-      sourceType: "venue",
-      observerUserId: { in: owners },
-      featureKey: {
-        in: Object.values(VENUE_PARKING_FEATURES).map(
-          (feature) => feature.featureKey,
-        ),
-      },
-    },
-    select: {
-      featureKey: true,
-      valueJson: true,
-      observedAt: true,
-      disputed: true,
-    },
-    orderBy: { observedAt: "desc" },
-    take: 30,
-  });
+  // The newest row for each feature, read separately: many updates to one
+  // feature must not push another feature's latest declaration out of view.
+  const rows = (
+    await Promise.all(
+      Object.values(VENUE_PARKING_FEATURES).map((feature) =>
+        prisma.accessObservationRecord.findFirst({
+          where: {
+            placeId,
+            sourceType: "venue",
+            observerUserId: { in: owners },
+            featureKey: feature.featureKey,
+          },
+          select: {
+            featureKey: true,
+            valueJson: true,
+            observedAt: true,
+            disputed: true,
+          },
+          orderBy: { observedAt: "desc" },
+        }),
+      ),
+    )
+  ).filter((row): row is NonNullable<typeof row> => row !== null);
   return foldVenueParking(rows, now);
 }
 

@@ -313,6 +313,22 @@ export function groupDeclaredVehicles(
  * Vehicles declared free for the journey there: the window must cover the
  * `tripMinutes` before the arrival time, when the participant is travelling.
  */
+/** Safety bound on suitable vehicles read for one search. */
+export const DECLARED_VEHICLE_BOUND = 5_000;
+
+/** Equipment needs as a database filter, so the bound applies after suitability. */
+function featureFilter(needs: MobilityRequirements) {
+  const feature = {
+    ...(needs.requiresWheelchairAccessible
+      ? { wheelchairAccessible: true }
+      : {}),
+    ...(needs.requiresRamp ? { rampAvailable: true } : {}),
+    ...(needs.requiresLift ? { liftAvailable: true } : {}),
+    ...(needs.requiresHoist ? { hoistAvailable: true } : {}),
+  };
+  return Object.keys(feature).length > 0 ? { features: { some: feature } } : {};
+}
+
 export async function findDeclaredVehicles(
   arriveAt: Date,
   needs: MobilityRequirements,
@@ -320,9 +336,32 @@ export async function findDeclaredVehicles(
 ): Promise<AvailabilityFact<DeclaredVehicleOffer[]>> {
   const tripEnd = arriveAt;
   const tripStart = new Date(arriveAt.getTime() - tripMinutes * 60_000);
+  const overlapping = { startAt: { lt: tripEnd }, endAt: { gt: tripStart } };
+
+  const [published, blocked] = await Promise.all([
+    prisma.transportVehicleAvailability.count({ where: overlapping }),
+    prisma.transportVehicleAvailability.findMany({
+      where: { ...overlapping, available: false },
+      distinct: ["vehicleId"],
+      select: { vehicleId: true },
+    }),
+  ]);
+  // Suitability, status and "out of service" are all filtered in the database,
+  // so the bound can't cut a suitable vehicle out behind unsuitable ones.
   const windows = await prisma.transportVehicleAvailability.findMany({
-    where: { startAt: { lt: tripEnd }, endAt: { gt: tripStart } },
-    take: 2000,
+    where: {
+      available: true,
+      startAt: { lte: tripStart },
+      endAt: { gte: tripEnd },
+      vehicleId: { notIn: blocked.map((row) => row.vehicleId) },
+      vehicle: {
+        active: true,
+        organisation: { status: "active" },
+        ...featureFilter(needs),
+      },
+    },
+    distinct: ["vehicleId"],
+    take: DECLARED_VEHICLE_BOUND,
     select: {
       vehicleId: true,
       available: true,
@@ -345,16 +384,18 @@ export async function findDeclaredVehicles(
       },
     },
   });
+  // The pure grouping re-checks every rule, so the two can't drift apart.
   const offers = groupDeclaredVehicles(windows, tripStart, tripEnd, needs);
+  const capped = windows.length >= DECLARED_VEHICLE_BOUND;
   return {
     source: "provider_declared",
     value: offers,
-    // An empty list is still evidence: providers have declared nothing suitable.
-    state: windows.length > 0 ? "declared" : "unknown",
+    // An empty list is still evidence when providers published windows for this time.
+    state: published > 0 ? "declared" : "unknown",
     observedAt: null,
     note:
-      windows.length > 0
-        ? "Declared by transport providers on MapAble. Nothing is held until a provider accepts your request."
+      published > 0
+        ? `Declared by transport providers on MapAble. Nothing is held until a provider accepts your request.${capped ? " There may be more than shown." : ""}`
         : "No provider on MapAble has published vehicle windows for this time.",
   };
 }

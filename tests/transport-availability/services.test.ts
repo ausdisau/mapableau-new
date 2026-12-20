@@ -5,7 +5,11 @@ const db = vi.hoisted(() => ({
   accessVenueClaim: { findMany: vi.fn(), findFirst: vi.fn() },
   accessObservationRecord: { findMany: vi.fn(), findFirst: vi.fn() },
   transportVehicle: { findFirst: vi.fn() },
-  transportVehicleAvailability: { findMany: vi.fn(), create: vi.fn() },
+  transportVehicleAvailability: {
+    findMany: vi.fn(),
+    create: vi.fn(),
+    count: vi.fn(),
+  },
   transportTripRequest: { findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -51,18 +55,27 @@ describe("venue parking trust", () => {
       ownerUserId: "owner",
     });
     db.accessVenueClaim.findMany.mockResolvedValue([{ userId: "claimant" }]);
-    db.accessObservationRecord.findMany.mockResolvedValue([]);
+    db.accessObservationRecord.findFirst.mockResolvedValue(null);
     await readVenueParking("place-1", NOW);
-    const where = db.accessObservationRecord.findMany.mock.calls[0]![0].where;
-    expect(where).toMatchObject({ placeId: "place-1", sourceType: "venue" });
-    expect(where.observerUserId.in.sort()).toEqual(["claimant", "owner"]);
+    // One newest-row read per feature, each limited to the current owners.
+    expect(db.accessObservationRecord.findFirst).toHaveBeenCalledTimes(3);
+    for (const [args] of db.accessObservationRecord.findFirst.mock.calls) {
+      expect(args.where).toMatchObject({
+        placeId: "place-1",
+        sourceType: "venue",
+      });
+      expect([...args.where.observerUserId.in].sort()).toEqual([
+        "claimant",
+        "owner",
+      ]);
+    }
   });
 
   it("trusts nothing when a venue has no owner, however the rows are labelled", async () => {
     db.accessVenueProfile.findUnique.mockResolvedValue(null);
     db.accessVenueClaim.findMany.mockResolvedValue([]);
     const facts = await readVenueParking("place-1", NOW);
-    expect(db.accessObservationRecord.findMany).not.toHaveBeenCalled();
+    expect(db.accessObservationRecord.findFirst).not.toHaveBeenCalled();
     expect(facts.baysTotal.state).toBe("unknown");
   });
 
@@ -91,15 +104,36 @@ describe("venue parking trust", () => {
 });
 
 describe("vehicle windows", () => {
-  it("looks for windows covering the hour before arrival, not after it", async () => {
-    db.transportVehicleAvailability.findMany.mockResolvedValue([]);
-    await findDeclaredVehicles(new Date("2026-12-21T01:00:00.000Z"), {});
-    const where =
-      db.transportVehicleAvailability.findMany.mock.calls[0]![0].where;
-    expect(where).toEqual({
+  it("looks for windows covering the hour before arrival, filtering suitability in the database", async () => {
+    db.transportVehicleAvailability.count.mockResolvedValue(3);
+    db.transportVehicleAvailability.findMany
+      .mockResolvedValueOnce([{ vehicleId: "out-of-service" }])
+      .mockResolvedValueOnce([]);
+    const fact = await findDeclaredVehicles(
+      new Date("2026-12-21T01:00:00.000Z"),
+      { requiresWheelchairAccessible: true },
+    );
+    expect(
+      db.transportVehicleAvailability.count.mock.calls[0]![0].where,
+    ).toEqual({
       startAt: { lt: new Date("2026-12-21T01:00:00.000Z") },
       endAt: { gt: new Date("2026-12-21T00:00:00.000Z") },
     });
+    const candidates =
+      db.transportVehicleAvailability.findMany.mock.calls[1]![0].where;
+    expect(candidates).toMatchObject({
+      available: true,
+      startAt: { lte: new Date("2026-12-21T00:00:00.000Z") },
+      endAt: { gte: new Date("2026-12-21T01:00:00.000Z") },
+      vehicleId: { notIn: ["out-of-service"] },
+      vehicle: {
+        active: true,
+        organisation: { status: "active" },
+        features: { some: { wheelchairAccessible: true } },
+      },
+    });
+    // Windows exist for this time but none suits: a known "no", not unknown.
+    expect(fact).toMatchObject({ state: "declared", value: [] });
   });
 
   it("treats a retried publish of the same window as success, inside a serializable transaction", async () => {
