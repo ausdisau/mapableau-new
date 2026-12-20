@@ -17,6 +17,7 @@ import {
   EvidenceLedgerKey,
 } from "@/components/care/evidence/EvidenceLedger";
 import { Button } from "@/components/ui/button";
+import { buildAtAGlance } from "@/lib/transport/availability/at-a-glance";
 import { formatDistance } from "@/lib/transport/availability/geo";
 import type {
   DestinationOption,
@@ -28,6 +29,7 @@ import {
   toSydneyWallClockInput,
 } from "@/lib/transport/availability/sydney-clock";
 
+import { AtAGlance } from "./AtAGlance";
 import { CarParkBoard } from "./CarParkBoard";
 import { TransportMap } from "./TransportMap";
 import { useNow } from "./use-now";
@@ -268,6 +270,7 @@ export function AvailabilityCheck() {
       </header>
 
       <form
+        id={`${id}-form`}
         noValidate
         onSubmit={(event) => void check(event)}
         className="care-ledger-sheet space-y-8 p-6 pl-12 md:p-10 md:pl-14"
@@ -470,6 +473,15 @@ function SnapshotView({
 }) {
   const now = useNow();
   const old = now - Date.parse(snapshot.generatedAt) > RESULT_MAX_AGE_MS;
+  const glance = buildAtAGlance(snapshot);
+  const contents = [
+    { target: `${idBase}-glance`, label: "At a glance" },
+    { target: `${idBase}-carparks`, label: "Car parks nearby" },
+    { target: `${idBase}-vehicles`, label: "Vehicles and providers" },
+    { target: `${idBase}-map`, label: "Map and list" },
+    { target: `${idBase}-ledger`, label: "What we know" },
+    { target: `${idBase}-next`, label: "What next" },
+  ];
   const counts = [
     { label: "Known", value: snapshot.summary.known },
     { label: "Met", value: snapshot.summary.met },
@@ -496,7 +508,7 @@ function SnapshotView({
       <div className="grid gap-6 rounded-[calc(var(--radius)+8px)] border border-border bg-card p-6 md:grid-cols-[minmax(0,1fr)_auto] md:p-8">
         <div className="min-w-0 space-y-2">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">
-            Getting there
+            Your trip
           </p>
           <h2
             id={`${idBase}-result`}
@@ -515,6 +527,14 @@ function SnapshotView({
               ? `, ${snapshot.destination.suburb}`
               : ""}
           </p>
+          <p className="care-ledger-readable">
+            <a
+              href={`#${idBase}-form`}
+              className="inline-flex min-h-11 items-center font-bold text-primary underline underline-offset-4"
+            >
+              Change the place or time
+            </a>
+          </p>
         </div>
         <dl className="care-ledger-readable grid grid-cols-3 gap-4 self-end md:gap-6">
           {counts.map((count) => (
@@ -531,24 +551,33 @@ function SnapshotView({
         </dl>
       </div>
 
-      <div className="space-y-3">
-        <h3 className="font-heading text-2xl font-bold text-foreground">
-          What we know about getting there
+      <nav aria-labelledby={`${idBase}-contents`}>
+        <h3 id={`${idBase}-contents`} className="sr-only">
+          On this page
         </h3>
-        <EvidenceLedgerKey />
-        <EvidenceLedger
-          entries={snapshot.rows}
-          label="What we know about getting there"
-        />
-      </div>
+        <ul className="care-ledger-readable m-0 flex list-none flex-wrap gap-2 p-0">
+          {contents.map((entry) => (
+            <li key={entry.target}>
+              <a
+                href={`#${entry.target}`}
+                className="inline-flex min-h-11 items-center rounded-xl border-2 border-border bg-card px-4 font-bold text-primary underline underline-offset-4"
+              >
+                {entry.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
-      <TransportMap
-        // A new place starts a fresh view (positions are relative to it);
-        // checking the same place again keeps the view.
-        key={`${snapshot.destination.kind}-${snapshot.destination.id}`}
-        model={snapshot.map}
-        destinationName={snapshot.destination.name}
-        headingId={`${idBase}-map`}
+      <AtAGlance
+        answers={glance}
+        headingId={`${idBase}-glance`}
+        targets={{
+          parking: `${idBase}-carparks`,
+          transport: `${idBase}-vehicles`,
+          around: `${idBase}-map`,
+          ledger: `${idBase}-ledger`,
+        }}
       />
 
       <CarParkBoard
@@ -639,6 +668,29 @@ function SnapshotView({
           </p>
         </section>
       </div>
+
+      <TransportMap
+        // A new place starts a fresh view (positions are relative to it);
+        // checking the same place again keeps the view.
+        key={`${snapshot.destination.kind}-${snapshot.destination.id}`}
+        model={snapshot.map}
+        destinationName={snapshot.destination.name}
+        headingId={`${idBase}-map`}
+      />
+
+      <section aria-labelledby={`${idBase}-ledger`} className="space-y-3">
+        <h3
+          id={`${idBase}-ledger`}
+          className="font-heading text-2xl font-bold text-foreground"
+        >
+          What we know about getting there
+        </h3>
+        <EvidenceLedgerKey />
+        <EvidenceLedger
+          entries={snapshot.rows}
+          label="What we know about getting there"
+        />
+      </section>
 
       {snapshot.priceLimits.length > 0 ? (
         <section aria-labelledby={`${idBase}-prices`} className="space-y-3">

@@ -1,0 +1,240 @@
+import { describe, expect, it } from "vitest";
+
+import { buildAtAGlance } from "@/lib/transport/availability/at-a-glance";
+import { buildOperationsDesk } from "@/lib/transport/availability/operations-desk";
+import type { ProviderWorkspace } from "@/lib/transport/availability/provider-workspace";
+import type { ParticipantSnapshot } from "@/lib/transport/availability/snapshot";
+
+import { snapshot, workspace } from "../fixtures/transport-availability";
+
+const fixtureNow = new Date("2026-12-20T03:00:00.000Z");
+const iso = (minutes: number) =>
+  new Date(fixtureNow.getTime() + minutes * 60_000).toISOString();
+
+function venueFacts(
+  total: number | null,
+  free: number | null,
+  freeMinutesAgo: number,
+  freeState: "declared" | "stale" | "conflict" = "declared",
+): NonNullable<ParticipantSnapshot["venue"]> {
+  return {
+    baysTotal: {
+      source: "venue_declared",
+      value: total,
+      state: total === null ? "unknown" : "declared",
+      observedAt: total === null ? null : iso(-3000),
+      note: "",
+    },
+    baysFreeNow: {
+      source: "venue_declared",
+      value: free,
+      state: free === null ? "unknown" : freeState,
+      observedAt: free === null ? null : iso(-freeMinutesAgo),
+      note: "",
+    },
+    dropOff: {
+      source: "venue_declared",
+      value: true,
+      state: "declared",
+      observedAt: iso(-3000),
+      note: "",
+    },
+    note: null,
+  };
+}
+
+const glance = (overrides: Partial<ParticipantSnapshot>) =>
+  Object.fromEntries(
+    buildAtAGlance({ ...snapshot, ...overrides }).map((a) => [a.id, a]),
+  );
+
+describe("at a glance", () => {
+  it("answers the four questions, in order, with the ledger's evidence", () => {
+    const answers = buildAtAGlance(snapshot);
+    expect(answers.map((a) => a.id)).toEqual([
+      "venue_bays",
+      "car_parks",
+      "vehicle",
+      "drop_off",
+    ]);
+    const byId = Object.fromEntries(answers.map((a) => [a.id, a]));
+    expect(byId.car_parks).toMatchObject({
+      availability: "limited",
+      evidence: "confirmed",
+      target: "parking",
+    });
+    expect(byId.car_parks!.answer).toMatch(
+      /~14 general spaces free at Sample Station Car Park, 650 m away/,
+    );
+    expect(byId.car_parks!.answer).toMatch(/accessible bays aren't counted/);
+    expect(byId.drop_off).toMatchObject({
+      availability: null,
+      evidence: "declared",
+      answer: "The venue says there is one.",
+    });
+  });
+
+  it("calls a venue bay available only from a recent free-bay update, and never bookable", () => {
+    // Arrival is 75 minutes after the fixture's "now".
+    const fresh = glance({ venue: venueFacts(3, 2, 10) });
+    expect(fresh.venue_bays).toMatchObject({
+      availability: "available",
+      evidence: "declared",
+    });
+    expect(fresh.venue_bays!.answer).toMatch(
+      /2 were free at .* can't be booked/,
+    );
+    const countOnly = glance({ venue: venueFacts(3, null, 0) });
+    expect(countOnly.venue_bays).toMatchObject({ availability: "unknown" });
+    expect(countOnly.venue_bays!.answer).toMatch(/has 3 accessible bays, but/);
+    expect(
+      glance({ venue: venueFacts(3, 1, 300, "stale") }).venue_bays!
+        .availability,
+    ).toBe("stale");
+    expect(
+      glance({ venue: venueFacts(3, 1, 10, "conflict") }).venue_bays!
+        .availability,
+    ).toBe("awaiting_verification");
+    const none = glance({ venue: venueFacts(0, null, 0) }).venue_bays!;
+    expect(none.availability).toBeNull();
+    expect(none.answer).toBe("The venue says it has no accessible bays.");
+  });
+
+  it("is honest when the destination is a car park or the venue couldn't be read", () => {
+    const carPark = glance({
+      destination: { kind: "car_park", id: "31", name: "x", suburb: null },
+    }).venue_bays!;
+    expect(carPark).toMatchObject({
+      availability: "unknown",
+      evidence: "unknown",
+    });
+    expect(carPark.answer).toMatch(/TfNSW doesn't count its accessible bays/);
+    expect(glance({ venue: null }).venue_bays!.answer).toMatch(/couldn't read/);
+  });
+
+  it("never says a vehicle is occupied just because no provider declared one", () => {
+    const none = glance({ vehicleOffers: [] }).vehicle!;
+    expect(none.availability).toBe("unknown");
+    expect(none.question).toBe(
+      "A wheelchair-accessible vehicle around your time",
+    );
+    const some = glance({
+      vehicleOffers: [
+        { organisationName: "A", vehicleCount: 2 },
+        { organisationName: "B", vehicleCount: 1 },
+      ],
+    }).vehicle!;
+    expect(some.availability).toBe("available");
+    expect(some.answer).toMatch(
+      /2 providers say 3 vehicles are free .* Nothing is held/,
+    );
+  });
+
+  it("says why car parks are unknown, and that none nearby is a fact", () => {
+    const base = snapshot.carParks;
+    expect(
+      glance({ carParks: { ...base, enabled: false } }).car_parks!.answer,
+    ).toMatch(/isn't switched on/);
+    expect(
+      glance({ carParks: { ...base, failed: true } }).car_parks!.availability,
+    ).toBe("unknown");
+    const empty = glance({
+      carParks: { ...base, readings: [], incomplete: false },
+    }).car_parks!;
+    expect(empty).toMatchObject({ availability: null, evidence: "confirmed" });
+    expect(
+      glance({ carParks: { ...base, readings: [], incomplete: true } })
+        .car_parks!.availability,
+    ).toBe("unknown");
+  });
+
+  it("points to a listed drop-off point nearby when the venue has none", () => {
+    const rows = snapshot.rows.map((row) =>
+      row.id === "drop-off" ? { ...row, met: "no" as const } : row,
+    );
+    expect(glance({ rows }).drop_off!.answer).toBe(
+      "The venue says there isn't one. A listed drop-off point is 80 m away.",
+    );
+  });
+});
+
+describe("operations desk", () => {
+  it("counts what the provider published over the next 7 days", () => {
+    const { summary } = buildOperationsDesk(workspace, fixtureNow);
+    expect(summary).toEqual({
+      activeVehicles: 2,
+      wheelchairVehicles: 1,
+      freeWindowsAhead: 1,
+      outOfServiceAhead: 1,
+      venues: 1,
+      demandGroups: 3,
+      hiddenDemandGroups: 11,
+    });
+  });
+
+  it("flags a vehicle with no free time ahead and an old free-bay update", () => {
+    const { alerts } = buildOperationsDesk(workspace, fixtureNow);
+    expect(alerts.map((a) => a.id)).toEqual([
+      "no-window-v2",
+      "stale-free-place-1",
+    ]);
+    expect(alerts[0]!.section).toBe("vehicles");
+    expect(alerts[1]!.detail).toMatch(/older than 2 hours/);
+  });
+
+  it("flags a wheelchair vehicle with no boarding equipment, a dispute and missing bays", () => {
+    const operator = workspace.operator!;
+    const changed = {
+      ...workspace,
+      operator: {
+        ...operator,
+        vehicles: [
+          {
+            ...operator.vehicles[0]!,
+            features: {
+              wheelchairAccessible: true,
+              ramp: false,
+              lift: false,
+              hoist: false,
+            },
+          },
+          { ...operator.vehicles[1]!, active: false },
+        ],
+        standingRows: operator.standingRows.map((row) =>
+          row.id === "provider-finder" ? { ...row, met: "no" as const } : row,
+        ),
+      },
+      venues: [
+        {
+          ...workspace.venues[0]!,
+          facts: venueFacts(2, 1, 5, "conflict"),
+        },
+        {
+          id: "place-2",
+          name: "Second venue",
+          suburb: null,
+          facts: venueFacts(null, null, 0),
+        },
+      ],
+    } as ProviderWorkspace;
+    const ids = buildOperationsDesk(changed, fixtureNow).alerts.map(
+      (a) => a.id,
+    );
+    expect(ids).toEqual([
+      "no-boarding-v1",
+      "conflict-place-1",
+      "no-bays-place-2",
+      "provider-finder",
+    ]);
+  });
+
+  it("works for a venue owner with no transport organisation", () => {
+    const { summary, alerts } = buildOperationsDesk(
+      { ...workspace, operator: null },
+      fixtureNow,
+    );
+    expect(summary.activeVehicles).toBe(0);
+    expect(summary.venues).toBe(1);
+    expect(alerts.every((a) => a.section === "venues")).toBe(true);
+  });
+});

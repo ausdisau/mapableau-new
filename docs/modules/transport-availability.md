@@ -27,6 +27,21 @@ TfNSW's `spots` total "does not include motorcycle and disabled bay". MapAble th
 
 The TfNSW On-Street Parking API (Campbelltown bay sensors) is being decommissioned, so it is not used.
 
+## Page layout
+
+**Participants: answers first.** A result opens with the trip (place, arrival time, a link back to change either), an index of the page, and **At a glance**: four cards, each one plain sentence with its availability state and evidence state, and a link to the detail (`lib/transport/availability/at-a-glance.ts`).
+
+| Card                                  | Answer comes from                                | Never says                                                  |
+| ------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------- |
+| An accessible bay at the venue        | The venue's update, as in the ledger row         | Available without a "free now" update near the arrival time |
+| General spaces at a commuter car park | The nearest fresh TfNSW reading                  | Anything about accessible bays, or the count at arrival     |
+| A (wheelchair-accessible) vehicle     | Provider windows covering the arrival time       | Occupied: no declaration is not a reading that none is free |
+| An accessible drop-off point          | The venue's update; a listed point nearby if not | —                                                           |
+
+Then car parks, vehicles and providers, the map and list, the full ledger, price limits and what to do next. The cards add no fact the ledger doesn't hold.
+
+**Providers: the operations desk.** The provider page opens with **Today at a glance** (`lib/transport/availability/operations-desk.ts`): vehicles in use, free and out-of-service windows over the next 7 days, and venues, then **Needs attention**. That list flags an active vehicle with no free window in the next 7 days, a vehicle marked wheelchair accessible with no ramp, lift or hoist, a free-bay update older than 2 hours, disputed venue parking, a venue with no bay count, and a missing Provider Finder listing for transport. Each links to the section that fixes it. Nothing changes by itself, and it reads nothing about any participant. Sections follow in operating order: vehicles, venue parking, demand, then NDIS standing.
+
 ## Map and list around the destination
 
 Each check also returns `map`: what is around the destination, as layers, for a drawn map and a list with the same entries (`lib/transport/availability/map-model.ts`, `components/transport/availability/TransportMap.tsx`).

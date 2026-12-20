@@ -12,12 +12,18 @@ import {
   NEED_BAND_WORDS,
   TIME_BAND_WORDS,
 } from "@/lib/transport/availability/demand-words";
+import {
+  buildOperationsDesk,
+  type DeskSection,
+} from "@/lib/transport/availability/operations-desk";
 import type { ProviderWorkspace } from "@/lib/transport/availability/provider-workspace";
 import {
   formatSydneyDateTime,
   sydneyWallClockToIso,
   toSydneyWallClockInput,
 } from "@/lib/transport/availability/sydney-clock";
+
+import { useNow } from "./use-now";
 
 const FIELD =
   "w-full rounded-xl border-2 border-input bg-background px-4 text-base text-foreground shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-accent/40 aria-[invalid=true]:border-destructive";
@@ -27,6 +33,13 @@ const HELP =
 const CHOICE =
   "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 border-border bg-card px-3 transition has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-accent/40";
 const BOX = "size-5 shrink-0 accent-[hsl(var(--primary))]";
+
+const SECTION_LINK_WORDS: Record<DeskSection, string> = {
+  vehicles: "Go to vehicle availability",
+  venues: "Go to venue parking",
+  demand: "Go to demand",
+  standing: "Go to NDIS standing",
+};
 
 function Section({
   number,
@@ -620,12 +633,59 @@ export function ProviderAvailabilityWorkspace({
 }) {
   const id = useId();
   const operator = workspace.operator;
+  const now = useNow(60_000);
+  const desk = buildOperationsDesk(workspace, new Date(now));
+  const anchors: Record<DeskSection, string> = {
+    vehicles: `${id}-vehicles`,
+    venues: `${id}-venues`,
+    demand: `${id}-demand`,
+    standing: `${id}-standing`,
+  };
+  const contents = [
+    { target: `${id}-overview`, label: "Today at a glance" },
+    ...(operator
+      ? [{ target: anchors.vehicles, label: "Vehicle availability" }]
+      : []),
+    { target: anchors.venues, label: "Venue parking" },
+    ...(operator
+      ? [
+          { target: anchors.demand, label: "Demand" },
+          { target: anchors.standing, label: "NDIS standing" },
+        ]
+      : []),
+  ];
+  const tiles = [
+    ...(operator
+      ? [
+          {
+            label: "Vehicles in use",
+            value: desk.summary.activeVehicles,
+            note: `${desk.summary.wheelchairVehicles} wheelchair accessible`,
+          },
+          {
+            label: "Free windows, next 7 days",
+            value: desk.summary.freeWindowsAhead,
+            note: "What participants can see",
+          },
+          {
+            label: "Out of service, next 7 days",
+            value: desk.summary.outOfServiceAhead,
+            note: "Windows you marked",
+          },
+        ]
+      : []),
+    {
+      label: "Venues",
+      value: desk.summary.venues,
+      note: "You publish parking for",
+    },
+  ];
   let section = 0;
   return (
     <div className="space-y-10">
       <header className="max-w-3xl space-y-3">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">
-          MapAble Transport · Pilot
+          MapAble Transport · Operations desk · Pilot
         </p>
         <h1 className="font-heading text-4xl font-bold leading-tight text-foreground md:text-5xl">
           Publish availability
@@ -665,32 +725,76 @@ export function ProviderAvailabilityWorkspace({
         </nav>
       ) : null}
 
+      <nav aria-labelledby={`${id}-contents`}>
+        <h2 id={`${id}-contents`} className="sr-only">
+          On this page
+        </h2>
+        <ul className="care-ledger-readable m-0 flex list-none flex-wrap gap-2 p-0">
+          {contents.map((entry) => (
+            <li key={entry.target}>
+              <a
+                href={`#${entry.target}`}
+                className="inline-flex min-h-11 items-center rounded-xl border-2 border-border bg-card px-4 font-bold text-primary underline underline-offset-4"
+              >
+                {entry.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <Section
+        number={++section}
+        id={`${id}-overview`}
+        title="Today at a glance"
+        intro="What participants can see from what you've published, and what needs a look. Nothing here changes on its own."
+      >
+        <dl className="care-ledger-readable grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {tiles.map((tile) => (
+            <div
+              key={tile.label}
+              className="rounded-xl border-2 border-border bg-card p-4"
+            >
+              <dt className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                {tile.label}
+              </dt>
+              <dd className="font-heading text-4xl font-bold tabular-nums text-foreground">
+                {tile.value}
+              </dd>
+              <dd className="text-sm text-muted-foreground">{tile.note}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="space-y-3">
+          <h3 className="text-xl font-bold text-foreground">Needs attention</h3>
+          {desk.alerts.length === 0 ? (
+            <p className={HELP}>Nothing needs attention right now.</p>
+          ) : (
+            <ul className="care-ledger-readable m-0 list-none space-y-3 p-0">
+              {desk.alerts.map((alert) => (
+                <li
+                  key={alert.id}
+                  className="space-y-1 rounded-xl border-l-4 border-accent bg-card px-5 py-4"
+                >
+                  <p className="font-bold text-foreground">{alert.title}</p>
+                  <p className="text-[0.9375rem] text-foreground/85">
+                    {alert.detail}
+                  </p>
+                  <a
+                    href={`#${anchors[alert.section]}`}
+                    className="inline-flex min-h-11 items-center font-bold text-primary underline underline-offset-4"
+                  >
+                    {SECTION_LINK_WORDS[alert.section]}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Section>
+
       {operator ? (
         <>
-          <Section
-            number={++section}
-            id={`${id}-standing`}
-            title="Your NDIS standing for transport"
-            intro="What MapAble can say from public NDIS data, and what it can't."
-          >
-            <EvidenceLedger
-              entries={operator.standingRows}
-              label="Your NDIS standing for transport"
-              entryHeadingLevel={3}
-            />
-            <p className={HELP}>
-              <a
-                href={operator.commissionRegisterUrl}
-                className="font-bold text-primary underline underline-offset-4"
-                rel="noreferrer"
-                target="_blank"
-              >
-                Search the NDIS Commission register
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            </p>
-          </Section>
-
           <Section
             number={++section}
             id={`${id}-vehicles`}
@@ -787,6 +891,32 @@ export function ProviderAvailabilityWorkspace({
               hidden.
             </p>
           ) : null}
+        </Section>
+      ) : null}
+
+      {operator ? (
+        <Section
+          number={++section}
+          id={`${id}-standing`}
+          title="Your NDIS standing for transport"
+          intro="What MapAble can say from public NDIS data, and what it can't."
+        >
+          <EvidenceLedger
+            entries={operator.standingRows}
+            label="Your NDIS standing for transport"
+            entryHeadingLevel={3}
+          />
+          <p className={HELP}>
+            <a
+              href={operator.commissionRegisterUrl}
+              className="font-bold text-primary underline underline-offset-4"
+              rel="noreferrer"
+              target="_blank"
+            >
+              Search the NDIS Commission register
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </p>
         </Section>
       ) : null}
     </div>

@@ -7,9 +7,11 @@ vi.mock("@/lib/prisma", () => {
 
 describe("modules the browser loads", () => {
   it.each([
+    "@/lib/transport/availability/at-a-glance",
     "@/lib/transport/availability/availability-states",
     "@/lib/transport/availability/map-model",
     "@/lib/transport/availability/map-renderers",
+    "@/lib/transport/availability/operations-desk",
     "@/lib/transport/availability/geo",
     "@/lib/transport/availability/sydney-clock",
     "@/lib/transport/availability/venue-freshness",
