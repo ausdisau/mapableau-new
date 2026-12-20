@@ -89,6 +89,12 @@ reuses the existing shift-offer flow.
    their unassigned shifts and revokes the brief consent. Shifts a worker has
    already accepted are left for the normal cancellation process.
 
+A live commit (`POST /api/care/matching/commit`) answers with
+`{ mode: "live", careRequestId, offerIds, consentId, replayed, status, sharingCard }`.
+`consentId` was called `consentRecordId` until 20 December 2026. It was
+renamed before the commit flag was ever switched on, so no live client used the
+old name, and keeping it would break the domain-ownership check.
+
 ## Code
 
 | Piece | Path |
