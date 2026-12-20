@@ -39,18 +39,32 @@ export type NearbyAccessPlace = {
 
 export type NearbyAccessResult = {
   places: NearbyAccessPlace[];
-  /** More rows matched than were read, so some nearby places may be missing. */
-  incomplete: boolean;
+  /**
+   * Whether places were left out, and which: "farther" when only the furthest
+   * were cut by the place limit; "unordered" when the row bound was hit, so
+   * any nearby place may be missing.
+   */
+  incomplete: false | "farther" | "unordered";
 };
 
+const PLACE_SELECT = {
+  id: true,
+  name: true,
+  category: true,
+  confidence: true,
+  location: { select: { latitude: true, longitude: true } },
+  features: { select: { type: true } },
+} as const;
+
 /**
- * Includes the destination itself when it is a place, so its own toilets and
- * entrances are on the map; the map model drops any duplicate of what the
- * venue published directly.
+ * Nearby places with mapped features. `destinationId` makes sure the chosen
+ * place is read even when the row bound would cut it, so its own toilets and
+ * entrances are on the map; the map model gives way to anything the venue
+ * published itself.
  */
 export async function findNearbyAccessPlaces(
   centre: GeoPoint,
-  options: { limit?: number } = {},
+  options: { limit?: number; destinationId?: string | null } = {},
 ): Promise<NearbyAccessResult> {
   if (!isValidPoint(centre)) return { places: [], incomplete: false };
   const box = boundingBox(centre, NEARBY_ACCESS_RADIUS_M);
@@ -70,20 +84,23 @@ export async function findNearbyAccessPlaces(
     },
     orderBy: { id: "asc" },
     take: MAX_ROWS + 1,
-    select: {
-      id: true,
-      name: true,
-      category: true,
-      confidence: true,
-      location: { select: { latitude: true, longitude: true } },
-      features: { select: { type: true } },
-    },
+    select: PLACE_SELECT,
   });
+  const read = rows.slice(0, MAX_ROWS);
+  if (
+    options.destinationId &&
+    !read.some((row) => row.id === options.destinationId)
+  ) {
+    const own = await prisma.accessPlace.findFirst({
+      where: { id: options.destinationId, status: "published" },
+      select: PLACE_SELECT,
+    });
+    if (own) read.push(own);
+  }
 
   const limit = options.limit ?? 30;
   const mapped = new Set<string>(MAPPED_ACCESS_FEATURES);
-  const within = rows
-    .slice(0, MAX_ROWS)
+  const within = read
     .flatMap((row): NearbyAccessPlace[] => {
       if (!row.location) return [];
       const point = {
@@ -93,6 +110,15 @@ export async function findNearbyAccessPlaces(
       if (!isValidPoint(point)) return [];
       const distance = distanceMetres(centre, point);
       if (distance > NEARBY_ACCESS_RADIUS_M) return [];
+      const features = row.features
+        .map((feature) => feature.type as string)
+        .filter((type): type is MappedAccessFeature => mapped.has(type));
+      if (
+        features.length === 0 &&
+        !(MAPPED_CATEGORIES as readonly string[]).includes(row.category)
+      ) {
+        return [];
+      }
       return [
         {
           id: row.id,
@@ -100,9 +126,7 @@ export async function findNearbyAccessPlaces(
           category: row.category,
           point,
           distanceMetres: distance,
-          features: row.features
-            .map((feature) => feature.type as string)
-            .filter((type): type is MappedAccessFeature => mapped.has(type)),
+          features,
           confidence: row.confidence,
         },
       ];
@@ -111,7 +135,11 @@ export async function findNearbyAccessPlaces(
 
   return {
     places: within.slice(0, limit),
-    // Cut short by the row bound, or by the number of places returned.
-    incomplete: rows.length > MAX_ROWS || within.length > limit,
+    incomplete:
+      rows.length > MAX_ROWS
+        ? "unordered"
+        : within.length > limit
+          ? "farther"
+          : false,
   };
 }

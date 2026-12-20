@@ -22,7 +22,9 @@ import {
 } from "@/lib/transport/availability/map-renderers";
 import type { VenueParkingFacts } from "@/lib/transport/availability/venue-parking";
 
-const db = vi.hoisted(() => ({ accessPlace: { findMany: vi.fn() } }));
+const db = vi.hoisted(() => ({
+  accessPlace: { findMany: vi.fn(), findFirst: vi.fn() },
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 const { findNearbyAccessPlaces } =
@@ -149,8 +151,11 @@ describe("availability states", () => {
       evidence: "conflict",
     });
     expect(venueBayAvailability(null, arriveAt)).toBe("unknown");
-    // No accessible bays: nothing to be available.
+    // No accessible bays: nothing to be available, or occupied.
     expect(venueBayAvailability(venue(0, null, null), arriveAt)).toBeNull();
+    expect(
+      venueBayAvailability(venue(0, 0, minutes(-10)), arriveAt),
+    ).toBeNull();
   });
 
   it("counts only MapAble's own checks as confirmed", () => {
@@ -318,11 +323,20 @@ describe("map model", () => {
 
     const failed = build({
       carParks: { enabled: true, failed: true, incomplete: false, located: [] },
-      access: { places: [], incomplete: true },
+      access: { places: [], incomplete: "farther" },
     });
     const failedReasons = failed.notShown.map((item) => item.reason).join("\n");
     expect(failedReasons).toMatch(/TfNSW couldn't be read/);
     expect(failedReasons).toMatch(/some further away may be missing/);
+    // The row bound reads by id, not distance: a nearer place may be the one missing.
+    const unordered = build({
+      access: { places: [], incomplete: "unordered" },
+    });
+    const unorderedReasons = unordered.notShown.map((i) => i.reason).join("\n");
+    expect(unorderedReasons).toMatch(
+      /more places nearby .* some may be missing/,
+    );
+    expect(unorderedReasons).not.toMatch(/further away/);
   });
 
   it("starts on the walkable area, between 500 m and 1.6 km each way", () => {
@@ -384,6 +398,30 @@ describe("map model", () => {
     expect(toilet).toMatchObject({ east: 0, north: 0, distanceMetres: 0 });
     expect(toilet.detail).toMatch(/^At the venue: Accessible toilet listed/);
     expect(ids).toContain("access-stepfree-dest");
+  });
+
+  it('lets the venue\'s own "none" win over a listing for the same place', () => {
+    const listed = {
+      ...place("dest", ["accessible_parking", "accessible_dropoff"]),
+      distanceMetres: 0,
+      point: centre,
+    };
+    const noBays = {
+      ...venue(0, null, null),
+      dropOff: {
+        ...venue(0, null, null).dropOff,
+        value: false,
+        state: "declared" as const,
+      },
+    };
+    const model = build({
+      venue: noBays,
+      access: { places: [listed], incomplete: false },
+    });
+    const ids = model.features.map((f) => f.id);
+    expect(ids).not.toContain("venue-bays-dest");
+    expect(ids).not.toContain("access-parking-dest");
+    expect(ids).not.toContain("access-dropoff-dest");
   });
 
   it("shows the venue bays with the evidence of the fact that answered", () => {
@@ -461,7 +499,10 @@ describe("map renderers", () => {
 });
 
 describe("nearby accessible places", () => {
-  beforeEach(() => db.accessPlace.findMany.mockReset());
+  beforeEach(() => {
+    db.accessPlace.findMany.mockReset();
+    db.accessPlace.findFirst.mockReset();
+  });
 
   const row = (id: string, latitude: number, longitude: number) => ({
     id,
@@ -487,6 +528,7 @@ describe("nearby accessible places", () => {
     expect(args.where.location.is.latitude.gte).toBeLessThan(centre.latitude);
     expect(result.incomplete).toBe(false);
     expect(result.places.map((p) => p.id)).toEqual(["near"]);
+    expect(db.accessPlace.findFirst).not.toHaveBeenCalled();
     expect(result.places[0]!.features).toEqual(["accessible_toilet"]);
   });
 
@@ -496,7 +538,7 @@ describe("nearby accessible places", () => {
     );
     const result = await findNearbyAccessPlaces(centre);
     expect(result.places).toHaveLength(30);
-    expect(result.incomplete).toBe(true);
+    expect(result.incomplete).toBe("farther");
   });
 
   it("says when more rows matched than it reads", async () => {
@@ -504,8 +546,21 @@ describe("nearby accessible places", () => {
       Array.from({ length: 201 }, (_, i) => row(`p${i}`, -33.8151, 151.0001)),
     );
     const result = await findNearbyAccessPlaces(centre);
-    expect(result.incomplete).toBe(true);
+    expect(result.incomplete).toBe("unordered");
     expect(result.places).toHaveLength(30);
+  });
+
+  it("reads the destination itself when the row bound would cut it", async () => {
+    db.accessPlace.findMany.mockResolvedValue(
+      Array.from({ length: 201 }, (_, i) => row(`p${i}`, -33.8151, 151.0001)),
+    );
+    db.accessPlace.findFirst.mockResolvedValue(row("zz-dest", -33.815, 151.0));
+    const result = await findNearbyAccessPlaces(centre, {
+      destinationId: "zz-dest",
+    });
+    const [args] = db.accessPlace.findFirst.mock.calls[0]!;
+    expect(args.where).toEqual({ id: "zz-dest", status: "published" });
+    expect(result.places[0]!.id).toBe("zz-dest");
   });
 
   it("doesn't query for a point that isn't a real location", async () => {

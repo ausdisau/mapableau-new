@@ -105,6 +105,16 @@ export function venueBayReading(
 ): VenueBayReading {
   if (!venue)
     return { state: "unknown", decidedBy: "nothing", evidence: "unknown" };
+  const total = venue.baysTotal;
+  // No accessible bays: nothing can be free or occupied, whatever "free now" says.
+  if (
+    total.value === 0 &&
+    (total.state === "confirmed" ||
+      total.state === "declared" ||
+      total.state === "stale")
+  ) {
+    return { state: null, decidedBy: "bay_count", evidence: total.state };
+  }
   const free = venue.baysFreeNow;
   if (
     free.value !== null &&
@@ -122,7 +132,6 @@ export function venueBayReading(
       evidence: free.state,
     };
   }
-  const total = venue.baysTotal;
   if (
     total.value !== null &&
     (total.state === "confirmed" ||

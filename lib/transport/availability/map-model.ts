@@ -372,8 +372,18 @@ export function buildTransportMap(input: {
     if (reading === ownReading) continue;
     features.push(carParkFeature(destination.point, reading, point));
   }
-  // What the venue published itself wins over a listing for the same place.
-  const venueLayers = new Set<FeatureLayerId>(venue.map((f) => f.layer));
+  // Anything the venue published itself, including "none", wins over a
+  // listing for the same place.
+  const venueLayers = new Set<FeatureLayerId>();
+  if (input.venue) {
+    if (
+      input.venue.baysTotal.value !== null ||
+      input.venue.baysFreeNow.value !== null
+    ) {
+      venueLayers.add("accessible_parking");
+    }
+    if (input.venue.dropOff.value !== null) venueLayers.add("drop_off");
+  }
   for (const place of input.access?.places ?? []) {
     const atDestination =
       destination.kind === "place" && place.id === destination.id;
@@ -407,11 +417,17 @@ export function buildTransportMap(input: {
       label: "Nearby accessible places",
       reason: "MapAble's place data couldn't be read just now.",
     });
-  } else if (input.access.incomplete) {
+  } else if (input.access.incomplete === "farther") {
     notShown.push({
       label: "Nearby accessible places",
       reason:
         "There were more places than MapAble shows at once, so some further away may be missing.",
+    });
+  } else if (input.access.incomplete === "unordered") {
+    notShown.push({
+      label: "Nearby accessible places",
+      reason:
+        "There were more places nearby than MapAble reads at once, so some may be missing.",
     });
   }
   notShown.push(

@@ -62,6 +62,21 @@ const LEGEND_SHAPE: Record<FeatureLayerId, string> = {
   step_free: "Triangle, S",
 };
 
+/** "centred 300 m north and 150 m east of where you're going". */
+function describeCentre(centre: { east: number; north: number }): string {
+  const parts = [
+    centre.north === 0
+      ? null
+      : `${formatDistance(Math.abs(centre.north))} ${centre.north > 0 ? "north" : "south"}`,
+    centre.east === 0
+      ? null
+      : `${formatDistance(Math.abs(centre.east))} ${centre.east > 0 ? "east" : "west"}`,
+  ].filter(Boolean);
+  return parts.length === 0
+    ? "centred on where you're going"
+    : `centred ${parts.join(" and ")} of where you're going`;
+}
+
 function niceScale(width: number): number {
   const target = width / 4;
   const steps = [50, 100, 200, 250, 500, 1000, 2000, 2500];
@@ -235,8 +250,9 @@ function Marker({
   return (
     <g
       data-feature={feature.id}
-      onClick={onSelect}
-      className={cn("cursor-pointer", dimmed && "opacity-25")}
+      // A marker hidden from the list by a search can't be chosen either.
+      onClick={dimmed ? undefined : onSelect}
+      className={cn(dimmed ? "opacity-25" : "cursor-pointer")}
     >
       {selected ? (
         <circle
@@ -352,8 +368,9 @@ export function TransportMap({
     setZoom(nextZoom);
     setCentre(nextCentre);
     const across = model.extentMetres * ZOOMS[nextZoom]! * 2;
+    // The position makes each announcement differ, so every move is read out.
     setAnnouncement(
-      `${say ?? "Map moved."} Showing about ${formatDistance(across)} across.`,
+      `${say ?? "Map moved."} Showing about ${formatDistance(across)} across, ${describeCentre(nextCentre)}.`,
     );
   }
 

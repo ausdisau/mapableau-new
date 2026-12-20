@@ -543,8 +543,9 @@ function SnapshotView({
       </div>
 
       <TransportMap
-        // A new check starts a fresh view: positions are relative to its place.
-        key={`${snapshot.destination.kind}-${snapshot.destination.id}-${snapshot.generatedAt}`}
+        // A new place starts a fresh view (positions are relative to it);
+        // checking the same place again keeps the view.
+        key={`${snapshot.destination.kind}-${snapshot.destination.id}`}
         model={snapshot.map}
         destinationName={snapshot.destination.name}
         headingId={`${idBase}-map`}

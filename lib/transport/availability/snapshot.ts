@@ -315,7 +315,9 @@ export async function buildParticipantSnapshot(input: {
         synthetic: false,
       }),
       orFallback<NearbyAccessResult | null>(
-        findNearbyAccessPlaces(destination.point),
+        findNearbyAccessPlaces(destination.point, {
+          destinationId: destination.kind === "place" ? destination.id : null,
+        }),
         null,
       ),
     ]);

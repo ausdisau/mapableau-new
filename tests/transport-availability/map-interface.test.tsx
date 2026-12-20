@@ -130,6 +130,28 @@ describe("transport map", () => {
     expect(width()).toBe(start);
   });
 
+  it("reads out every move, even the same move twice", async () => {
+    setup();
+    const status = () => screen.getByRole("status").textContent;
+    await userEvent.click(screen.getByRole("button", { name: "North" }));
+    const first = status();
+    await userEvent.click(screen.getByRole("button", { name: "North" }));
+    expect(status()).not.toBe(first);
+    expect(status()).toMatch(/centred .* north of where you're going/);
+  });
+
+  it("won't select a marker that a search has hidden from the list", async () => {
+    const { map } = setup();
+    await userEvent.type(
+      screen.getByLabelText("Find a place in the list"),
+      "library",
+    );
+    const station = map().querySelector('[data-feature="carpark-31"]')!;
+    await userEvent.click(station);
+    expect(screen.queryByText(/Selected Sample Station Car Park/)).toBeNull();
+    expect(station.querySelector("circle.stroke-accent")).toBeNull();
+  });
+
   it("finds a place by name, and says when nothing matches", async () => {
     const { list } = setup();
     await userEvent.type(
