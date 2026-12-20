@@ -8,13 +8,13 @@
  *
  * A state is only ever drawn from a reading. Missing information is
  * "Unknown", never "Available".
+ *
+ * Browser-safe: no value import from any module that reads the database.
  */
 import type { CarParkReading } from "./carparks";
 import type { EvidenceState } from "./types";
-import {
-  BAYS_FREE_NOW_MAX_AGE_MS,
-  type VenueParkingFacts,
-} from "./venue-parking";
+import { BAYS_FREE_NOW_MAX_AGE_MS } from "./venue-freshness";
+import type { VenueParkingFacts } from "./venue-parking";
 
 export const AVAILABILITY_STATES = [
   "available",
