@@ -39,6 +39,9 @@ function expectLinksResolve(container: HTMLElement) {
 }
 
 async function showResult() {
+  // At the fixture's time, so its live readings are current.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-20T03:00:00.000Z"));
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) =>

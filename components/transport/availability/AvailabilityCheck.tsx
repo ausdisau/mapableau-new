@@ -473,7 +473,7 @@ function SnapshotView({
 }) {
   const now = useNow();
   const old = now - Date.parse(snapshot.generatedAt) > RESULT_MAX_AGE_MS;
-  const glance = buildAtAGlance(snapshot);
+  const glance = buildAtAGlance(snapshot, now);
   const contents = [
     { target: `${idBase}-glance`, label: "At a glance" },
     { target: `${idBase}-carparks`, label: "Car parks nearby" },

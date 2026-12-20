@@ -6,10 +6,14 @@
  */
 import {
   carParkAvailability,
-  venueBayAvailability,
+  venueBayReading,
   type AvailabilityState,
 } from "./availability-states";
-import { describeGeneralSpaces } from "./carparks";
+import {
+  CARPARK_MAX_AGE_MS,
+  describeGeneralSpaces,
+  type CarParkReading,
+} from "./carparks";
 import { formatDistance } from "./geo";
 import type { ParticipantSnapshot } from "./snapshot";
 import { formatSydneyClock } from "./sydney-clock";
@@ -46,43 +50,47 @@ function venueBays(snapshot: ParticipantSnapshot): GlanceAnswer {
       evidence: "unknown",
     };
   }
-  const state = venueBayAvailability(venue, new Date(snapshot.arriveAt));
+  // The same rule as the ledger row, so the first answer never contradicts it.
+  const reading = venueBayReading(venue, new Date(snapshot.arriveAt));
   const free = venue.baysFreeNow;
   const total = venue.baysTotal.value;
-  const evidence = free.value !== null ? free.state : venue.baysTotal.state;
-  const at = free.observedAt ? formatSydneyClock(free.observedAt) : null;
+  const at = free.observedAt ? ` at ${formatSydneyClock(free.observedAt)}` : "";
   let answer: string;
-  switch (state) {
-    case null:
-      answer = "The venue says it has no accessible bays.";
-      break;
-    case "available":
-      answer = `The venue said ${free.value} ${free.value === 1 ? "was" : "were"} free${at ? ` at ${at}` : ""}. Bays can't be booked.`;
-      break;
-    case "occupied":
-      answer = `The venue said none were free${at ? ` at ${at}` : ""}.`;
-      break;
-    case "stale":
-      answer = "The venue's last free-bay update is too old to rely on.";
-      break;
-    case "awaiting_verification":
-      answer = "Reports about the venue's bays disagree. Ask the venue.";
-      break;
-    default:
-      answer =
-        total !== null && total > 0
-          ? `The venue has ${total} accessible ${total === 1 ? "bay" : "bays"}, but hasn't said whether one will be free near your time.`
-          : "The venue hasn't published its accessible parking. Ask before you go.";
+  if (reading.decidedBy === "free_now") {
+    answer =
+      reading.state === "available"
+        ? `The venue said ${free.value} ${free.value === 1 ? "was" : "were"} free${at}. Bays can't be booked.`
+        : reading.state === "occupied"
+          ? `The venue said none were free${at}.`
+          : "Reports about the venue's free bays disagree. Ask the venue.";
+  } else if (reading.decidedBy === "bay_count") {
+    answer =
+      reading.state === null
+        ? "The venue says it has no accessible bays."
+        : reading.state === "awaiting_verification"
+          ? "Reports about how many accessible bays the venue has disagree. Ask the venue."
+          : `The venue has ${total} accessible ${total === 1 ? "bay" : "bays"}, but hasn't said whether one will be free near your time.${reading.evidence === "stale" ? " That count is old." : ""}`;
+  } else {
+    answer =
+      "The venue hasn't published its accessible parking. Ask before you go.";
   }
   return {
     ...base,
     answer,
-    availability: state,
-    evidence: state === null ? venue.baysTotal.state : evidence,
+    availability: reading.state,
+    evidence: reading.evidence,
   };
 }
 
-function carParks(snapshot: ParticipantSnapshot): GlanceAnswer {
+/** Whether a reading still counts as current, judged at `now` as the board does. */
+function freshAt(reading: CarParkReading, now: number): boolean {
+  const fact = reading.generalSpacesFree;
+  if (fact.state !== "confirmed" || !fact.observedAt) return false;
+  const observed = Date.parse(fact.observedAt);
+  return Number.isFinite(observed) && now - observed <= CARPARK_MAX_AGE_MS;
+}
+
+function carParks(snapshot: ParticipantSnapshot, now: number): GlanceAnswer {
   const base = {
     id: "car_parks" as const,
     question: "General spaces at a commuter car park nearby",
@@ -121,15 +129,31 @@ function carParks(snapshot: ParticipantSnapshot): GlanceAnswer {
           evidence: "confirmed",
         };
   }
-  const nearest =
-    feed.readings.find(
-      (reading) => reading.generalSpacesFree.state === "confirmed",
-    ) ?? feed.readings[0]!;
+  const fresh = feed.readings.find((reading) => freshAt(reading, now));
+  if (fresh) {
+    return {
+      ...base,
+      answer: `${describeGeneralSpaces(fresh)} at ${fresh.name}, ${formatDistance(fresh.distanceMetres)} away. That's now, not when you arrive, and accessible bays aren't counted.`,
+      availability: carParkAvailability(fresh),
+      evidence: "confirmed",
+    };
+  }
+  // Nothing current: say so, and never call an old count "now".
+  const nearest = feed.readings[0]!;
+  const fact = nearest.generalSpacesFree;
+  if (fact.value === null) {
+    return {
+      ...base,
+      answer: `TfNSW sent no usable count for ${nearest.name}, ${formatDistance(nearest.distanceMetres)} away.`,
+      availability: "unknown",
+      evidence: "unknown",
+    };
+  }
   return {
     ...base,
-    answer: `${describeGeneralSpaces(nearest)} at ${nearest.name}, ${formatDistance(nearest.distanceMetres)} away. That's now, not when you arrive, and accessible bays aren't counted.`,
-    availability: carParkAvailability(nearest),
-    evidence: nearest.generalSpacesFree.state,
+    answer: `The latest reading for ${nearest.name}, ${formatDistance(nearest.distanceMetres)} away${fact.observedAt ? `, is from ${formatSydneyClock(fact.observedAt)}` : ""}. It's too old to rely on. Check again for a current count.`,
+    availability: "stale",
+    evidence: "stale",
   };
 }
 
@@ -139,25 +163,37 @@ function vehicle(snapshot: ParticipantSnapshot): GlanceAnswer {
   const vehicles = offers.reduce((sum, offer) => sum + offer.vehicleCount, 0);
   const question =
     row?.label.replace(" declared free", "") ?? "A vehicle around your time";
+  const base = {
+    id: "vehicle" as const,
+    question,
+    target: "transport" as const,
+  };
+  if (!row || !row.known) {
+    // The source couldn't be read, or says nothing: not the same as "none".
+    return {
+      ...base,
+      answer:
+        row?.explanation ??
+        "MapAble couldn't read providers' vehicle times just now.",
+      availability: "unknown",
+      evidence: "unknown",
+    };
+  }
   if (vehicles > 0) {
     return {
-      id: "vehicle",
-      question,
+      ...base,
       answer: `${offers.length} ${offers.length === 1 ? "provider says" : "providers say"} ${vehicles} ${vehicles === 1 ? "vehicle is" : "vehicles are"} free around your time. Nothing is held until a provider accepts your request.`,
       availability: "available",
-      evidence: row?.evidence ?? "declared",
-      target: "transport",
+      evidence: row.evidence,
     };
   }
   return {
-    id: "vehicle",
-    question,
-    // Not "Occupied": nobody saying a vehicle is free isn't a reading that none is.
+    ...base,
+    // Not "Occupied": no provider saying a vehicle is free isn't a reading that none is.
     answer:
-      "No provider on MapAble has said a suitable vehicle is free around your time. You can still ask providers.",
+      "Providers have published times, but none covers yours with a suitable vehicle. You can still ask providers.",
     availability: "unknown",
-    evidence: row?.evidence ?? "unknown",
-    target: "transport",
+    evidence: row.evidence,
   };
 }
 
@@ -176,6 +212,20 @@ function dropOff(snapshot: ParticipantSnapshot): GlanceAnswer {
     availability: null,
     target: "around" as const,
   };
+  if (snapshot.destination.kind === "car_park") {
+    return {
+      ...base,
+      answer: `This is a car park. MapAble has no drop-off information for it.${elsewhere}`,
+      evidence: "unknown",
+    };
+  }
+  if (row?.evidence === "conflict") {
+    return {
+      ...base,
+      answer: `Reports about the venue's drop-off point disagree. Ask the venue.${elsewhere}`,
+      evidence: "conflict",
+    };
+  }
   if (!row || row.met === "unknown") {
     return {
       ...base,
@@ -193,10 +243,14 @@ function dropOff(snapshot: ParticipantSnapshot): GlanceAnswer {
   };
 }
 
-export function buildAtAGlance(snapshot: ParticipantSnapshot): GlanceAnswer[] {
+/** `now` ages live readings while the page stays open, as the board does. */
+export function buildAtAGlance(
+  snapshot: ParticipantSnapshot,
+  now: number,
+): GlanceAnswer[] {
   return [
     venueBays(snapshot),
-    carParks(snapshot),
+    carParks(snapshot, now),
     vehicle(snapshot),
     dropOff(snapshot),
   ];

@@ -43,14 +43,17 @@ function venueFacts(
   };
 }
 
-const glance = (overrides: Partial<ParticipantSnapshot>) =>
+const glance = (
+  overrides: Partial<ParticipantSnapshot>,
+  now = fixtureNow.getTime(),
+) =>
   Object.fromEntries(
-    buildAtAGlance({ ...snapshot, ...overrides }).map((a) => [a.id, a]),
+    buildAtAGlance({ ...snapshot, ...overrides }, now).map((a) => [a.id, a]),
   );
 
 describe("at a glance", () => {
   it("answers the four questions, in order, with the ledger's evidence", () => {
-    const answers = buildAtAGlance(snapshot);
+    const answers = buildAtAGlance(snapshot, fixtureNow.getTime());
     expect(answers.map((a) => a.id)).toEqual([
       "venue_bays",
       "car_parks",
@@ -87,14 +90,23 @@ describe("at a glance", () => {
     const countOnly = glance({ venue: venueFacts(3, null, 0) });
     expect(countOnly.venue_bays).toMatchObject({ availability: "unknown" });
     expect(countOnly.venue_bays!.answer).toMatch(/has 3 accessible bays, but/);
+    // A stale or far-off update doesn't answer, as in the ledger row; the bay
+    // count does, with its own evidence.
+    const old = glance({ venue: venueFacts(3, 1, 300, "stale") }).venue_bays!;
+    expect(old).toMatchObject({
+      availability: "unknown",
+      evidence: "declared",
+    });
+    expect(old.answer).toMatch(/has 3 accessible bays, but/);
     expect(
-      glance({ venue: venueFacts(3, 1, 300, "stale") }).venue_bays!
-        .availability,
-    ).toBe("stale");
+      glance({ venue: venueFacts(3, 1, 300, "conflict") }).venue_bays!,
+    ).toMatchObject({ availability: "unknown", evidence: "declared" });
     expect(
-      glance({ venue: venueFacts(3, 1, 10, "conflict") }).venue_bays!
-        .availability,
-    ).toBe("awaiting_verification");
+      glance({ venue: venueFacts(3, 1, 10, "conflict") }).venue_bays!,
+    ).toMatchObject({
+      availability: "awaiting_verification",
+      evidence: "conflict",
+    });
     const none = glance({ venue: venueFacts(0, null, 0) }).venue_bays!;
     expect(none.availability).toBeNull();
     expect(none.answer).toBe("The venue says it has no accessible bays.");
@@ -130,6 +142,38 @@ describe("at a glance", () => {
     );
   });
 
+  it("ages the car park answer while the page stays open, and never calls an old count now", () => {
+    const later = glance({}, fixtureNow.getTime() + 20 * 60_000).car_parks!;
+    expect(later).toMatchObject({ availability: "stale", evidence: "stale" });
+    expect(later.answer).toMatch(/too old to rely on/);
+    expect(later.answer).not.toMatch(/That's now/);
+  });
+
+  it("says a vehicle lookup that couldn't be read is unknown, not none", () => {
+    const rows = snapshot.rows.map((row) =>
+      row.id === "vehicles"
+        ? {
+            ...row,
+            known: false,
+            met: "unknown" as const,
+            evidence: "unknown" as const,
+            explanation: "MapAble couldn't read this just now. Try again.",
+          }
+        : row,
+    );
+    const failed = glance({ rows, vehicleOffers: [] }).vehicle!;
+    expect(failed).toMatchObject({
+      availability: "unknown",
+      evidence: "unknown",
+    });
+    expect(failed.answer).toBe(
+      "MapAble couldn't read this just now. Try again.",
+    );
+    expect(glance({ vehicleOffers: [] }).vehicle!.answer).toMatch(
+      /Providers have published times, but none covers yours/,
+    );
+  });
+
   it("says why car parks are unknown, and that none nearby is a fact", () => {
     const base = snapshot.carParks;
     expect(
@@ -146,6 +190,23 @@ describe("at a glance", () => {
       glance({ carParks: { ...base, readings: [], incomplete: true } })
         .car_parks!.availability,
     ).toBe("unknown");
+  });
+
+  it("doesn't blame a venue for a car park, and says when reports disagree", () => {
+    const carPark = glance({
+      destination: { kind: "car_park", id: "31", name: "x", suburb: null },
+    }).drop_off!;
+    expect(carPark.answer).toBe(
+      "This is a car park. MapAble has no drop-off information for it. A listed drop-off point is 80 m away.",
+    );
+    const rows = snapshot.rows.map((row) =>
+      row.id === "drop-off"
+        ? { ...row, met: "unknown" as const, evidence: "conflict" as const }
+        : row,
+    );
+    const disputed = glance({ rows }).drop_off!;
+    expect(disputed.evidence).toBe("conflict");
+    expect(disputed.answer).toMatch(/disagree/);
   });
 
   it("points to a listed drop-off point nearby when the venue has none", () => {
