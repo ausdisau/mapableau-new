@@ -164,12 +164,15 @@ function venueFeatures(
       liveForMs: null,
     });
   }
-  if (venue.dropOff.value === true) {
+  const disputed = venue.dropOff.state === "conflict";
+  if (venue.dropOff.value === true || disputed) {
     features.push({
       id: `venue-dropoff-${destinationId}`,
       layer: "drop_off",
       name: "Venue drop-off point",
-      detail: "The venue says it has an accessible drop-off point.",
+      detail: disputed
+        ? "Reports about the venue's drop-off point disagree. Ask the venue."
+        : "The venue says it has an accessible drop-off point.",
       ...HERE,
       availability: null,
       evidence: venue.dropOff.state,
@@ -374,15 +377,19 @@ export function buildTransportMap(input: {
   }
   // Anything the venue published itself, including "none", wins over a
   // listing for the same place.
+  // Only an answer the venue actually gave counts: an unused free-bay update
+  // or a disputed drop-off doesn't hide a listing.
   const venueLayers = new Set<FeatureLayerId>();
   if (input.venue) {
-    if (
-      input.venue.baysTotal.value !== null ||
-      input.venue.baysFreeNow.value !== null
-    ) {
+    if (venueBayReading(input.venue, input.arriveAt).decidedBy !== "nothing") {
       venueLayers.add("accessible_parking");
     }
-    if (input.venue.dropOff.value !== null) venueLayers.add("drop_off");
+    if (
+      input.venue.dropOff.value !== null &&
+      input.venue.dropOff.state !== "conflict"
+    ) {
+      venueLayers.add("drop_off");
+    }
   }
   for (const place of input.access?.places ?? []) {
     const atDestination =

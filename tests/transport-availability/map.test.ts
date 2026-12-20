@@ -156,6 +156,15 @@ describe("availability states", () => {
     expect(
       venueBayAvailability(venue(0, 0, minutes(-10)), arriveAt),
     ).toBeNull();
+    // But a dispute near arrival, or a free count against "none", is shown as such.
+    expect(
+      venueBayReading(venue(0, 1, minutes(-10), "conflict"), arriveAt).state,
+    ).toBe("awaiting_verification");
+    expect(venueBayReading(venue(0, 2, minutes(-10)), arriveAt)).toEqual({
+      state: "awaiting_verification",
+      decidedBy: "free_now",
+      evidence: "conflict",
+    });
   });
 
   it("counts only MapAble's own checks as confirmed", () => {
@@ -422,6 +431,33 @@ describe("map model", () => {
     expect(ids).not.toContain("venue-bays-dest");
     expect(ids).not.toContain("access-parking-dest");
     expect(ids).not.toContain("access-dropoff-dest");
+  });
+
+  it("keeps a listing when the venue's update didn't answer, or is disputed", () => {
+    const listed = {
+      ...place("dest", ["accessible_parking", "accessible_dropoff"]),
+      distanceMetres: 0,
+      point: centre,
+    };
+    // A free-bay update far from the arrival time, and no bay count.
+    const unused = venue(null, 2, minutes(-300));
+    const disputedDropOff = {
+      ...unused,
+      dropOff: { ...unused.dropOff, value: false, state: "conflict" as const },
+    };
+    const model = build({
+      venue: disputedDropOff,
+      access: { places: [listed], incomplete: false },
+    });
+    const ids = model.features.map((f) => f.id);
+    expect(ids).not.toContain("venue-bays-dest");
+    expect(ids).toContain("access-parking-dest");
+    expect(ids).toContain("access-dropoff-dest");
+    const venueDropOff = model.features.find(
+      (f) => f.id === "venue-dropoff-dest",
+    )!;
+    expect(venueDropOff).toMatchObject({ evidence: "conflict" });
+    expect(venueDropOff.detail).toMatch(/disagree/);
   });
 
   it("shows the venue bays with the evidence of the fact that answered", () => {

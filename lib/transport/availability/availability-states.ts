@@ -106,32 +106,45 @@ export function venueBayReading(
   if (!venue)
     return { state: "unknown", decidedBy: "nothing", evidence: "unknown" };
   const total = venue.baysTotal;
-  // No accessible bays: nothing can be free or occupied, whatever "free now" says.
-  if (
+  const free = venue.baysFreeNow;
+  const freeNear =
+    free.value !== null &&
+    (free.state === "declared" || free.state === "conflict") &&
+    nearArrival(free.observedAt, arriveAt);
+  const noBays =
     total.value === 0 &&
     (total.state === "confirmed" ||
       total.state === "declared" ||
-      total.state === "stale")
-  ) {
-    return { state: null, decidedBy: "bay_count", evidence: total.state };
-  }
-  const free = venue.baysFreeNow;
-  if (
-    free.value !== null &&
-    (free.state === "declared" || free.state === "conflict") &&
-    nearArrival(free.observedAt, arriveAt)
-  ) {
+      total.state === "stale");
+
+  // 1. A disputed free-bay update near arrival: the ledger says reports disagree.
+  if (freeNear && free.state === "conflict") {
     return {
-      state:
-        free.state === "conflict"
-          ? "awaiting_verification"
-          : free.value > 0
-            ? "available"
-            : "occupied",
+      state: "awaiting_verification",
+      decidedBy: "free_now",
+      evidence: "conflict",
+    };
+  }
+  // 2. No accessible bays: nothing can be free or occupied. A free count
+  //    above zero against a count of none is itself a disagreement.
+  if (noBays) {
+    return freeNear && (free.value ?? 0) > 0
+      ? {
+          state: "awaiting_verification",
+          decidedBy: "free_now",
+          evidence: "conflict",
+        }
+      : { state: null, decidedBy: "bay_count", evidence: total.state };
+  }
+  // 3. A free-bay update near arrival answers.
+  if (freeNear) {
+    return {
+      state: free.value! > 0 ? "available" : "occupied",
       decidedBy: "free_now",
       evidence: free.state,
     };
   }
+  // 4. Otherwise the bay count says the bays exist, not whether one is free.
   if (
     total.value !== null &&
     (total.state === "confirmed" ||
@@ -140,12 +153,7 @@ export function venueBayReading(
       total.state === "conflict")
   ) {
     return {
-      state:
-        total.state === "conflict"
-          ? "awaiting_verification"
-          : total.value === 0
-            ? null
-            : "unknown",
+      state: total.state === "conflict" ? "awaiting_verification" : "unknown",
       decidedBy: "bay_count",
       evidence: total.state,
     };
