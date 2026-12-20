@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AccessFilterPanel } from "@/components/access/AccessFilterPanel";
 import { AccessMap } from "@/components/access/AccessMap";
+import { AccessParkingLink } from "@/components/access/AccessParkingLink";
 import { AccessPlaceList } from "@/components/access/AccessPlaceList";
 import { AccessSearchBar } from "@/components/access/AccessSearchBar";
 import { MobileAccessMapShell } from "@/components/access/MobileAccessMapShell";
@@ -122,6 +123,9 @@ export function MapAbleAccessShell({
               <span className="ml-2 text-slate-600">Development preview; no live CripSquare publishing.</span>
             </p>
           ) : null}
+          <div className="mt-4">
+            <AccessParkingLink />
+          </div>
         </header>
 
         <AccessSearchBar value={query} onChange={setQuery} onSubmit={search} />
