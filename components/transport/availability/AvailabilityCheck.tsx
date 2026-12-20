@@ -29,6 +29,7 @@ import {
 } from "@/lib/transport/availability/sydney-clock";
 
 import { CarParkBoard } from "./CarParkBoard";
+import { TransportMap } from "./TransportMap";
 import { useNow } from "./use-now";
 
 const FIELD =
@@ -540,6 +541,12 @@ function SnapshotView({
           label="What we know about getting there"
         />
       </div>
+
+      <TransportMap
+        model={snapshot.map}
+        destinationName={snapshot.destination.name}
+        headingId={`${idBase}-map`}
+      />
 
       <CarParkBoard
         headingId={`${idBase}-carparks`}

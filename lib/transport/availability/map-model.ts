@@ -1,0 +1,399 @@
+/**
+ * Pure: the map of what is around the destination, as layers of features.
+ *
+ * Positions are sent as metres east and north of the destination, rounded to
+ * 10 m, not as latitude and longitude. Every feature is a public place
+ * (a MapAble venue or a TfNSW car park). No person's location is mapped, and
+ * transport providers are listed rather than mapped because some list a home
+ * address.
+ *
+ * The same model feeds the drawn map and the list beside it, so the list is
+ * always a full equivalent of the map.
+ */
+import {
+  carParkAvailability,
+  evidenceFromConfidence,
+  venueBayAvailability,
+  type AvailabilityState,
+} from "./availability-states";
+import { describeGeneralSpaces, type CarParkReading } from "./carparks";
+import type { NearbyAccessPlace, NearbyAccessResult } from "./nearby-access";
+import type { EvidenceState, GeoPoint } from "./types";
+import type { VenueParkingFacts } from "./venue-parking";
+
+export const MAP_LAYERS = [
+  "destination",
+  "accessible_parking",
+  "car_parks",
+  "drop_off",
+  "toilets",
+  "step_free",
+  "walking_rings",
+] as const;
+
+export type TransportMapLayerId = (typeof MAP_LAYERS)[number];
+export type FeatureLayerId = Exclude<TransportMapLayerId, "walking_rings">;
+
+export const MAP_LAYER_WORDS: Record<TransportMapLayerId, string> = {
+  destination: "Where you're going",
+  accessible_parking: "Accessible parking",
+  car_parks: "Live car parks (general spaces)",
+  drop_off: "Drop-off and pick-up points",
+  toilets: "Accessible toilets",
+  step_free: "Step-free entrances",
+  walking_rings: "Distance rings",
+};
+
+/** The first view covers places up to this far; the rest are a zoom away. */
+const FIRST_VIEW_MAX_M = 1000;
+const FIRST_VIEW_MIN_M = 500;
+
+/** Straight-line distance, so people can judge a transfer before they go. */
+export const WALKING_RINGS_M = [200, 400, 800] as const;
+
+export type TransportMapFeature = {
+  id: string;
+  layer: FeatureLayerId;
+  name: string;
+  /** One plain sentence: what is known here. */
+  detail: string;
+  /** Metres from the destination, rounded to 10 m. North is up. */
+  east: number;
+  north: number;
+  distanceMetres: number;
+  /** Null where availability doesn't apply (a toilet, an entrance). */
+  availability: AvailabilityState | null;
+  evidence: EvidenceState;
+  source: string;
+  observedAt: string | null;
+};
+
+export type TransportMapModel = {
+  features: TransportMapFeature[];
+  /** Half the width of the first view, in metres. */
+  extentMetres: number;
+  /** Layers with nothing to draw, and why, so absence isn't read as "none". */
+  notShown: Array<{ label: string; reason: string }>;
+};
+
+const EARTH_RADIUS_M = 6_371_000;
+
+/** Local flat projection around the destination; accurate to well under 1% within 5 km. */
+export function offsetMetres(
+  centre: GeoPoint,
+  point: GeoPoint,
+): { east: number; north: number } {
+  const radians = Math.PI / 180;
+  const east =
+    (point.longitude - centre.longitude) *
+    radians *
+    EARTH_RADIUS_M *
+    Math.cos(centre.latitude * radians);
+  const north = (point.latitude - centre.latitude) * radians * EARTH_RADIUS_M;
+  const round = (value: number) => Math.round(value / 10) * 10 || 0;
+  return { east: round(east), north: round(north) };
+}
+
+/** Short form of the car park board's caveat, repeated on every map entry. */
+export const CAR_PARK_BAYS_NOTE =
+  "General spaces only: accessible bays aren't counted in this feed.";
+
+const SOURCE = {
+  venue: "Venue's own update on MapAble",
+  tfnsw: "TfNSW Car Park API",
+  access: "MapAble Access Graph",
+} as const;
+
+const CONFIDENCE_WORDS: Record<EvidenceState, string> = {
+  confirmed: "Checked by MapAble.",
+  declared: "Said by the venue or a member, not checked.",
+  unknown: "Not checked.",
+  conflict: "Reports disagree.",
+  stale: "Old information.",
+  withdrawn: "Withdrawn.",
+};
+
+function venueFeatures(
+  destinationId: string,
+  venue: VenueParkingFacts,
+  arriveAt: Date,
+): TransportMapFeature[] {
+  const features: TransportMapFeature[] = [];
+  const bays = venueBayAvailability(venue, arriveAt);
+  const total = venue.baysTotal.value;
+  if (bays !== null && (total !== null || venue.baysFreeNow.value !== null)) {
+    const free = venue.baysFreeNow.value;
+    features.push({
+      id: `venue-bays-${destinationId}`,
+      layer: "accessible_parking",
+      name: "Accessible bays at the venue",
+      detail:
+        bays === "available" && free !== null
+          ? `The venue said ${free} accessible ${free === 1 ? "bay was" : "bays were"} free near your time.`
+          : bays === "occupied"
+            ? "The venue said no accessible bay was free near your time."
+            : total !== null && total > 0
+              ? `The venue says it has ${total} accessible ${total === 1 ? "bay" : "bays"}, but not whether one will be free.`
+              : "The venue's parking update can't say whether a bay will be free.",
+      east: 0,
+      north: 0,
+      distanceMetres: 0,
+      availability: bays,
+      evidence:
+        venue.baysFreeNow.value !== null
+          ? venue.baysFreeNow.state
+          : venue.baysTotal.state,
+      source: SOURCE.venue,
+      observedAt: venue.baysFreeNow.observedAt ?? venue.baysTotal.observedAt,
+    });
+  }
+  if (venue.dropOff.value === true) {
+    features.push({
+      id: `venue-dropoff-${destinationId}`,
+      layer: "drop_off",
+      name: "Venue drop-off point",
+      detail: "The venue says it has an accessible drop-off point.",
+      east: 0,
+      north: 0,
+      distanceMetres: 0,
+      availability: null,
+      evidence: venue.dropOff.state,
+      source: SOURCE.venue,
+      observedAt: venue.dropOff.observedAt,
+    });
+  }
+  return features;
+}
+
+function carParkFeature(
+  centre: GeoPoint,
+  reading: CarParkReading,
+  point: GeoPoint,
+): TransportMapFeature {
+  return {
+    id: `carpark-${reading.facilityId}`,
+    layer: "car_parks",
+    name: reading.name,
+    detail: `${describeGeneralSpaces(reading)}. ${CAR_PARK_BAYS_NOTE}`,
+    ...offsetMetres(centre, point),
+    distanceMetres: reading.distanceMetres,
+    availability: carParkAvailability(reading),
+    evidence: reading.generalSpacesFree.state,
+    source: SOURCE.tfnsw,
+    observedAt: reading.generalSpacesFree.observedAt,
+  };
+}
+
+function accessFeatures(
+  centre: GeoPoint,
+  place: NearbyAccessPlace,
+): TransportMapFeature[] {
+  const evidence = evidenceFromConfidence(place.confidence);
+  const base = {
+    name: place.name,
+    ...offsetMetres(centre, place.point),
+    distanceMetres: place.distanceMetres,
+    evidence,
+    source: SOURCE.access,
+    observedAt: null,
+  };
+  const trust = CONFIDENCE_WORDS[evidence];
+  const has = new Set<string>(place.features);
+  const out: TransportMapFeature[] = [];
+  if (has.has("accessible_parking")) {
+    out.push({
+      ...base,
+      id: `access-parking-${place.id}`,
+      layer: "accessible_parking",
+      detail: `Accessible parking listed. Nobody has said whether a bay is free. ${trust}`,
+      // Listed bays exist; whether one is free is never known from a listing.
+      availability: "unknown",
+    });
+  }
+  if (
+    has.has("accessible_dropoff") ||
+    place.category === "accessible_pickup_point"
+  ) {
+    out.push({
+      ...base,
+      id: `access-dropoff-${place.id}`,
+      layer: "drop_off",
+      detail: `Accessible drop-off or pick-up point listed. ${trust}`,
+      availability: null,
+    });
+  }
+  if (
+    has.has("accessible_toilet") ||
+    has.has("changing_places") ||
+    place.category === "public_toilet"
+  ) {
+    out.push({
+      ...base,
+      id: `access-toilet-${place.id}`,
+      layer: "toilets",
+      detail: has.has("changing_places")
+        ? `Changing Places toilet listed. ${trust}`
+        : has.has("accessible_toilet")
+          ? `Accessible toilet listed. ${trust}`
+          : `Public toilet. Accessibility not listed. ${trust}`,
+      availability: null,
+      // A public toilet with no accessibility listed is not evidence of one.
+      ...(has.has("accessible_toilet") || has.has("changing_places")
+        ? {}
+        : { evidence: "unknown" as const }),
+    });
+  }
+  if (has.has("step_free_entry")) {
+    out.push({
+      ...base,
+      id: `access-stepfree-${place.id}`,
+      layer: "step_free",
+      detail: `Step-free entrance listed. ${trust}`,
+      availability: null,
+    });
+  }
+  return out;
+}
+
+export function buildTransportMap(input: {
+  destination: {
+    kind: "place" | "car_park";
+    id: string;
+    name: string;
+    suburb: string | null;
+    point: GeoPoint;
+  };
+  arriveAt: Date;
+  venue: VenueParkingFacts | null;
+  carParks: {
+    enabled: boolean;
+    failed: boolean;
+    incomplete: boolean;
+    located: Array<{ reading: CarParkReading; point: GeoPoint }>;
+  };
+  /** Null when the Access Graph couldn't be read. */
+  access: NearbyAccessResult | null;
+}): TransportMapModel {
+  const { destination } = input;
+  const features: TransportMapFeature[] = [
+    {
+      id: `destination-${destination.id}`,
+      layer: "destination",
+      name: destination.name,
+      detail: destination.suburb
+        ? `Where you're going, ${destination.suburb}.`
+        : "Where you're going.",
+      east: 0,
+      north: 0,
+      distanceMetres: 0,
+      availability: null,
+      evidence: "confirmed",
+      source: destination.kind === "place" ? "MapAble" : SOURCE.tfnsw,
+      observedAt: null,
+    },
+  ];
+  if (input.venue) {
+    features.push(
+      ...venueFeatures(destination.id, input.venue, input.arriveAt),
+    );
+  }
+  for (const { reading, point } of input.carParks.located) {
+    // The destination is itself a car park: don't draw it twice.
+    if (
+      destination.kind === "car_park" &&
+      reading.facilityId === destination.id
+    ) {
+      continue;
+    }
+    features.push(carParkFeature(destination.point, reading, point));
+  }
+  for (const place of input.access?.places ?? []) {
+    features.push(...accessFeatures(destination.point, place));
+  }
+
+  const notShown: TransportMapModel["notShown"] = [];
+  if (!input.carParks.enabled) {
+    notShown.push({
+      label: MAP_LAYER_WORDS.car_parks,
+      reason: "Live TfNSW car park data is switched off.",
+    });
+  } else if (input.carParks.failed) {
+    notShown.push({
+      label: MAP_LAYER_WORDS.car_parks,
+      reason: "TfNSW couldn't be read just now.",
+    });
+  } else if (input.carParks.incomplete) {
+    notShown.push({
+      label: MAP_LAYER_WORDS.car_parks,
+      reason: "Some TfNSW car parks couldn't be read, so one may be missing.",
+    });
+  }
+  if (input.access === null) {
+    notShown.push({
+      label: "Nearby accessible places",
+      reason: "MapAble's place data couldn't be read just now.",
+    });
+  } else if (input.access.incomplete) {
+    notShown.push({
+      label: "Nearby accessible places",
+      reason:
+        "There were more places than MapAble reads at once, so some may be missing.",
+    });
+  }
+  notShown.push(
+    {
+      label: "Wheelchair-accessible vehicles",
+      reason:
+        "MapAble doesn't track where vehicles are. Providers say when a vehicle is free, not where it is.",
+    },
+    {
+      label: "Transport providers",
+      reason:
+        "Listed on this page, not mapped, because some list a home address.",
+    },
+    {
+      label: "Barriers, lift outages and closures",
+      reason: "No source of these is connected yet. Ask the venue.",
+    },
+  );
+
+  // The first view is the walkable area. Places further out are on the list,
+  // and on the map after zooming out or choosing "Show on map".
+  const near = features.filter(
+    (feature) => feature.distanceMetres <= FIRST_VIEW_MAX_M,
+  );
+  const reference = near.length > 1 ? near : features;
+  const furthest = reference.reduce(
+    (max, feature) => Math.max(max, feature.distanceMetres),
+    0,
+  );
+  const extentMetres = Math.min(
+    FIRST_VIEW_MAX_M * 1.6,
+    Math.max(FIRST_VIEW_MIN_M, Math.ceil(furthest * 1.15)),
+  );
+
+  return { features, extentMetres, notShown };
+}
+
+export function sortByDistance(
+  features: TransportMapFeature[],
+): TransportMapFeature[] {
+  return [...features].sort(
+    (a, b) =>
+      a.distanceMetres - b.distanceMetres || a.name.localeCompare(b.name),
+  );
+}
+
+export function searchFeatures(
+  features: TransportMapFeature[],
+  query: string,
+): TransportMapFeature[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return features;
+  return features.filter(
+    (feature) =>
+      feature.name.toLowerCase().includes(needle) ||
+      feature.detail.toLowerCase().includes(needle) ||
+      MAP_LAYER_WORDS[feature.layer].toLowerCase().includes(needle),
+  );
+}

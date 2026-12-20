@@ -180,6 +180,138 @@ export const snapshot: ParticipantSnapshot = {
       website: null,
     },
   ],
+  map: {
+    extentMetres: 748,
+    features: [
+      {
+        id: "destination-place-1",
+        layer: "destination",
+        name: "Riverside Community Theatre (sample)",
+        detail: "Where you're going, Parramatta.",
+        east: 0,
+        north: 0,
+        distanceMetres: 0,
+        availability: null,
+        evidence: "confirmed",
+        source: "MapAble",
+        observedAt: null,
+      },
+      {
+        id: "access-dropoff-place-9",
+        layer: "drop_off",
+        name: "Sample Square pick-up point",
+        detail:
+          "Accessible drop-off or pick-up point listed. Checked by MapAble.",
+        east: 60,
+        north: -50,
+        distanceMetres: 80,
+        availability: null,
+        evidence: "confirmed",
+        source: "MapAble Access Graph",
+        observedAt: null,
+      },
+      {
+        id: "access-toilet-place-2",
+        layer: "toilets",
+        name: "Riverside Library (sample)",
+        detail:
+          "Changing Places toilet listed. Said by the venue or a member, not checked.",
+        east: -110,
+        north: 70,
+        distanceMetres: 130,
+        availability: null,
+        evidence: "declared",
+        source: "MapAble Access Graph",
+        observedAt: null,
+      },
+      {
+        id: "access-stepfree-place-2",
+        layer: "step_free",
+        name: "Riverside Library (sample)",
+        detail:
+          "Step-free entrance listed. Said by the venue or a member, not checked.",
+        east: -110,
+        north: 70,
+        distanceMetres: 130,
+        availability: null,
+        evidence: "declared",
+        source: "MapAble Access Graph",
+        observedAt: null,
+      },
+      {
+        id: "access-parking-place-3",
+        layer: "accessible_parking",
+        name: "Sample Arcade (sample)",
+        detail:
+          "Accessible parking listed. Nobody has said whether a bay is free. Said by the venue or a member, not checked.",
+        east: 240,
+        north: 180,
+        distanceMetres: 300,
+        availability: "unknown",
+        evidence: "declared",
+        source: "MapAble Access Graph",
+        observedAt: null,
+      },
+      {
+        id: "carpark-31",
+        layer: "car_parks",
+        name: "Sample Station Car Park",
+        detail:
+          "~14 general spaces free. General spaces only: accessible bays aren't counted in this feed.",
+        east: 420,
+        north: -500,
+        distanceMetres: 650,
+        availability: "limited",
+        evidence: "confirmed",
+        source: "TfNSW Car Park API",
+        observedAt: iso(-2),
+      },
+      {
+        id: "carpark-32",
+        layer: "car_parks",
+        name: "Sample North Commuter Car Park",
+        detail:
+          "~236 general spaces free. General spaces only: accessible bays aren't counted in this feed.",
+        east: -300,
+        north: 1370,
+        distanceMetres: 1400,
+        availability: "available",
+        evidence: "confirmed",
+        source: "TfNSW Car Park API",
+        observedAt: iso(-2),
+      },
+      {
+        id: "carpark-33",
+        layer: "car_parks",
+        name: "Sample East Car Park",
+        detail:
+          "Full (estimate). General spaces only: accessible bays aren't counted in this feed.",
+        east: 2700,
+        north: 40,
+        distanceMetres: 2700,
+        availability: "occupied",
+        evidence: "confirmed",
+        source: "TfNSW Car Park API",
+        observedAt: iso(-4),
+      },
+    ],
+    notShown: [
+      {
+        label: "Wheelchair-accessible vehicles",
+        reason:
+          "MapAble doesn't track where vehicles are. Providers say when a vehicle is free, not where it is.",
+      },
+      {
+        label: "Transport providers",
+        reason:
+          "Listed on this page, not mapped, because some list a home address.",
+      },
+      {
+        label: "Barriers, lift outages and closures",
+        reason: "No source of these is connected yet. Ask the venue.",
+      },
+    ],
+  },
 };
 
 const venueFacts = (
