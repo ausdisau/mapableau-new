@@ -63,13 +63,14 @@ if (!skipAuth) {
     {
       name: "participant",
       testMatch:
-        /(?:authenticated-participant|assessment-flow|care-check)\.spec\.ts/,
+        /(?:authenticated-participant|assessment-flow|care-check|transport-availability)\.spec\.ts/,
       dependencies: ["setup"],
       use: { storageState: "tests/a11y/.auth/participant.json" },
     },
     {
       name: "provider",
-      testMatch: /authenticated-provider\.spec\.ts/,
+      testMatch:
+        /(?:authenticated-provider|transport-availability-provider)\.spec\.ts/,
       dependencies: ["setup"],
       use: { storageState: "tests/a11y/.auth/provider.json" },
     },
