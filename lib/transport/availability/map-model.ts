@@ -13,10 +13,14 @@
 import {
   carParkAvailability,
   evidenceFromConfidence,
-  venueBayAvailability,
+  venueBayReading,
   type AvailabilityState,
 } from "./availability-states";
-import { describeGeneralSpaces, type CarParkReading } from "./carparks";
+import {
+  CARPARK_MAX_AGE_MS,
+  describeGeneralSpaces,
+  type CarParkReading,
+} from "./carparks";
 import type { NearbyAccessPlace, NearbyAccessResult } from "./nearby-access";
 import type { EvidenceState, GeoPoint } from "./types";
 import type { VenueParkingFacts } from "./venue-parking";
@@ -66,6 +70,11 @@ export type TransportMapFeature = {
   evidence: EvidenceState;
   source: string;
   observedAt: string | null;
+  /**
+   * How long a live reading counts as current after `observedAt`, so the page
+   * can age it while it stays open. Null for facts that don't expire on screen.
+   */
+  liveForMs: number | null;
 };
 
 export type TransportMapModel = {
@@ -113,38 +122,46 @@ const CONFIDENCE_WORDS: Record<EvidenceState, string> = {
   withdrawn: "Withdrawn.",
 };
 
+const HERE = { east: 0, north: 0, distanceMetres: 0 };
+
 function venueFeatures(
   destinationId: string,
   venue: VenueParkingFacts,
   arriveAt: Date,
 ): TransportMapFeature[] {
   const features: TransportMapFeature[] = [];
-  const bays = venueBayAvailability(venue, arriveAt);
-  const total = venue.baysTotal.value;
-  if (bays !== null && (total !== null || venue.baysFreeNow.value !== null)) {
-    const free = venue.baysFreeNow.value;
+  const reading = venueBayReading(venue, arriveAt);
+  if (reading.state !== null && reading.decidedBy !== "nothing") {
+    const free = venue.baysFreeNow;
+    const total = venue.baysTotal.value;
+    let detail: string;
+    if (reading.decidedBy === "free_now") {
+      detail =
+        reading.state === "available" && free.value !== null
+          ? `The venue said ${free.value} accessible ${free.value === 1 ? "bay was" : "bays were"} free near your time.`
+          : reading.state === "occupied"
+            ? "The venue said no accessible bay was free near your time."
+            : "Reports about the venue's free bays disagree. Ask the venue.";
+    } else {
+      detail =
+        reading.state === "awaiting_verification"
+          ? "Reports about how many accessible bays the venue has disagree. Ask the venue."
+          : `The venue says it has ${total} accessible ${total === 1 ? "bay" : "bays"}, but not whether one will be free.`;
+    }
     features.push({
       id: `venue-bays-${destinationId}`,
       layer: "accessible_parking",
       name: "Accessible bays at the venue",
-      detail:
-        bays === "available" && free !== null
-          ? `The venue said ${free} accessible ${free === 1 ? "bay was" : "bays were"} free near your time.`
-          : bays === "occupied"
-            ? "The venue said no accessible bay was free near your time."
-            : total !== null && total > 0
-              ? `The venue says it has ${total} accessible ${total === 1 ? "bay" : "bays"}, but not whether one will be free.`
-              : "The venue's parking update can't say whether a bay will be free.",
-      east: 0,
-      north: 0,
-      distanceMetres: 0,
-      availability: bays,
-      evidence:
-        venue.baysFreeNow.value !== null
-          ? venue.baysFreeNow.state
-          : venue.baysTotal.state,
+      detail,
+      ...HERE,
+      availability: reading.state,
+      evidence: reading.evidence,
       source: SOURCE.venue,
-      observedAt: venue.baysFreeNow.observedAt ?? venue.baysTotal.observedAt,
+      observedAt:
+        reading.decidedBy === "free_now"
+          ? free.observedAt
+          : venue.baysTotal.observedAt,
+      liveForMs: null,
     });
   }
   if (venue.dropOff.value === true) {
@@ -153,16 +170,25 @@ function venueFeatures(
       layer: "drop_off",
       name: "Venue drop-off point",
       detail: "The venue says it has an accessible drop-off point.",
-      east: 0,
-      north: 0,
-      distanceMetres: 0,
+      ...HERE,
       availability: null,
       evidence: venue.dropOff.state,
       source: SOURCE.venue,
       observedAt: venue.dropOff.observedAt,
+      liveForMs: null,
     });
   }
   return features;
+}
+
+function carParkFacts(reading: CarParkReading) {
+  return {
+    availability: carParkAvailability(reading),
+    evidence: reading.generalSpacesFree.state,
+    source: SOURCE.tfnsw,
+    observedAt: reading.generalSpacesFree.observedAt,
+    liveForMs: CARPARK_MAX_AGE_MS,
+  };
 }
 
 function carParkFeature(
@@ -177,48 +203,56 @@ function carParkFeature(
     detail: `${describeGeneralSpaces(reading)}. ${CAR_PARK_BAYS_NOTE}`,
     ...offsetMetres(centre, point),
     distanceMetres: reading.distanceMetres,
-    availability: carParkAvailability(reading),
-    evidence: reading.generalSpacesFree.state,
-    source: SOURCE.tfnsw,
-    observedAt: reading.generalSpacesFree.observedAt,
+    ...carParkFacts(reading),
   };
 }
 
 function accessFeatures(
   centre: GeoPoint,
   place: NearbyAccessPlace,
+  options: { atDestination: boolean; skip: ReadonlySet<FeatureLayerId> },
 ): TransportMapFeature[] {
   const evidence = evidenceFromConfidence(place.confidence);
   const base = {
     name: place.name,
-    ...offsetMetres(centre, place.point),
-    distanceMetres: place.distanceMetres,
+    ...(options.atDestination
+      ? HERE
+      : {
+          ...offsetMetres(centre, place.point),
+          distanceMetres: place.distanceMetres,
+        }),
     evidence,
     source: SOURCE.access,
     observedAt: null,
+    liveForMs: null,
   };
+  const at = options.atDestination ? "At the venue: " : "";
   const trust = CONFIDENCE_WORDS[evidence];
   const has = new Set<string>(place.features);
   const out: TransportMapFeature[] = [];
-  if (has.has("accessible_parking")) {
+  if (
+    has.has("accessible_parking") &&
+    !options.skip.has("accessible_parking")
+  ) {
     out.push({
       ...base,
       id: `access-parking-${place.id}`,
       layer: "accessible_parking",
-      detail: `Accessible parking listed. Nobody has said whether a bay is free. ${trust}`,
+      detail: `${at}Accessible parking listed. Nobody has said whether a bay is free. ${trust}`,
       // Listed bays exist; whether one is free is never known from a listing.
       availability: "unknown",
     });
   }
   if (
-    has.has("accessible_dropoff") ||
-    place.category === "accessible_pickup_point"
+    (has.has("accessible_dropoff") ||
+      place.category === "accessible_pickup_point") &&
+    !options.skip.has("drop_off")
   ) {
     out.push({
       ...base,
       id: `access-dropoff-${place.id}`,
       layer: "drop_off",
-      detail: `Accessible drop-off or pick-up point listed. ${trust}`,
+      detail: `${at}Accessible drop-off or pick-up point listed. ${trust}`,
       availability: null,
     });
   }
@@ -232,10 +266,10 @@ function accessFeatures(
       id: `access-toilet-${place.id}`,
       layer: "toilets",
       detail: has.has("changing_places")
-        ? `Changing Places toilet listed. ${trust}`
+        ? `${at}Changing Places toilet listed. ${trust}`
         : has.has("accessible_toilet")
-          ? `Accessible toilet listed. ${trust}`
-          : `Public toilet. Accessibility not listed. ${trust}`,
+          ? `${at}Accessible toilet listed. ${trust}`
+          : `${at}Public toilet. Accessibility not listed. ${trust}`,
       availability: null,
       // A public toilet with no accessibility listed is not evidence of one.
       ...(has.has("accessible_toilet") || has.has("changing_places")
@@ -248,11 +282,33 @@ function accessFeatures(
       ...base,
       id: `access-stepfree-${place.id}`,
       layer: "step_free",
-      detail: `Step-free entrance listed. ${trust}`,
+      detail: `${at}Step-free entrance listed. ${trust}`,
       availability: null,
     });
   }
   return out;
+}
+
+/**
+ * The same feature as the page sees it at `now`: a live reading older than
+ * it may be relied on is shown as stale, just as the car park board does.
+ * Readings that were never confirmed are left as they are.
+ */
+export function ageFeature(
+  feature: TransportMapFeature,
+  now: number,
+): TransportMapFeature {
+  if (!feature.liveForMs || !feature.observedAt) return feature;
+  if (feature.evidence !== "confirmed") return feature;
+  const observed = Date.parse(feature.observedAt);
+  if (Number.isFinite(observed) && now - observed <= feature.liveForMs) {
+    return feature;
+  }
+  return {
+    ...feature,
+    evidence: "stale",
+    availability: feature.availability === null ? null : "stale",
+  };
 }
 
 export function buildTransportMap(input: {
@@ -275,40 +331,58 @@ export function buildTransportMap(input: {
   access: NearbyAccessResult | null;
 }): TransportMapModel {
   const { destination } = input;
+  const where = destination.suburb
+    ? `Where you're going, ${destination.suburb}.`
+    : "Where you're going.";
+  // A car park destination carries its own live reading.
+  const ownReading =
+    destination.kind === "car_park"
+      ? input.carParks.located.find(
+          ({ reading }) => reading.facilityId === destination.id,
+        )?.reading
+      : undefined;
   const features: TransportMapFeature[] = [
-    {
-      id: `destination-${destination.id}`,
-      layer: "destination",
-      name: destination.name,
-      detail: destination.suburb
-        ? `Where you're going, ${destination.suburb}.`
-        : "Where you're going.",
-      east: 0,
-      north: 0,
-      distanceMetres: 0,
-      availability: null,
-      evidence: "confirmed",
-      source: destination.kind === "place" ? "MapAble" : SOURCE.tfnsw,
-      observedAt: null,
-    },
+    ownReading
+      ? {
+          id: `destination-${destination.id}`,
+          layer: "destination",
+          name: destination.name,
+          detail: `${where} ${describeGeneralSpaces(ownReading)}. ${CAR_PARK_BAYS_NOTE}`,
+          ...HERE,
+          ...carParkFacts(ownReading),
+        }
+      : {
+          id: `destination-${destination.id}`,
+          layer: "destination",
+          name: destination.name,
+          detail: where,
+          ...HERE,
+          availability: null,
+          evidence: "confirmed",
+          source: destination.kind === "place" ? "MapAble" : SOURCE.tfnsw,
+          observedAt: null,
+          liveForMs: null,
+        },
   ];
-  if (input.venue) {
-    features.push(
-      ...venueFeatures(destination.id, input.venue, input.arriveAt),
-    );
-  }
+  const venue = input.venue
+    ? venueFeatures(destination.id, input.venue, input.arriveAt)
+    : [];
+  features.push(...venue);
   for (const { reading, point } of input.carParks.located) {
-    // The destination is itself a car park: don't draw it twice.
-    if (
-      destination.kind === "car_park" &&
-      reading.facilityId === destination.id
-    ) {
-      continue;
-    }
+    if (reading === ownReading) continue;
     features.push(carParkFeature(destination.point, reading, point));
   }
+  // What the venue published itself wins over a listing for the same place.
+  const venueLayers = new Set<FeatureLayerId>(venue.map((f) => f.layer));
   for (const place of input.access?.places ?? []) {
-    features.push(...accessFeatures(destination.point, place));
+    const atDestination =
+      destination.kind === "place" && place.id === destination.id;
+    features.push(
+      ...accessFeatures(destination.point, place, {
+        atDestination,
+        skip: atDestination ? venueLayers : new Set(),
+      }),
+    );
   }
 
   const notShown: TransportMapModel["notShown"] = [];
@@ -337,7 +411,7 @@ export function buildTransportMap(input: {
     notShown.push({
       label: "Nearby accessible places",
       reason:
-        "There were more places than MapAble reads at once, so some may be missing.",
+        "There were more places than MapAble shows at once, so some further away may be missing.",
     });
   }
   notShown.push(

@@ -219,6 +219,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "confirmed",
         source: "MapAble",
         observedAt: null,
+        liveForMs: null,
       },
       {
         id: "venue-bays-place-1",
@@ -232,6 +233,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "declared",
         source: "Venue's own update on MapAble",
         observedAt: iso(-10),
+        liveForMs: null,
       },
       {
         id: "venue-dropoff-place-1",
@@ -245,6 +247,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "declared",
         source: "Venue's own update on MapAble",
         observedAt: iso(-60 * 24 * 3),
+        liveForMs: null,
       },
       {
         id: "access-dropoff-place-9",
@@ -259,6 +262,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "confirmed",
         source: "MapAble Access Graph",
         observedAt: null,
+        liveForMs: null,
       },
       {
         id: "access-toilet-place-2",
@@ -273,6 +277,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "declared",
         source: "MapAble Access Graph",
         observedAt: null,
+        liveForMs: null,
       },
       {
         id: "access-stepfree-place-2",
@@ -287,6 +292,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "declared",
         source: "MapAble Access Graph",
         observedAt: null,
+        liveForMs: null,
       },
       {
         id: "access-parking-place-3",
@@ -301,6 +307,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "declared",
         source: "MapAble Access Graph",
         observedAt: null,
+        liveForMs: null,
       },
       {
         id: "carpark-31",
@@ -315,6 +322,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "confirmed",
         source: "TfNSW Car Park API",
         observedAt: iso(-2),
+        liveForMs: 15 * 60_000,
       },
       {
         id: "carpark-32",
@@ -329,6 +337,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "confirmed",
         source: "TfNSW Car Park API",
         observedAt: iso(-2),
+        liveForMs: 15 * 60_000,
       },
       {
         id: "carpark-33",
@@ -343,6 +352,7 @@ export const snapshot: ParticipantSnapshot = {
         evidence: "confirmed",
         source: "TfNSW Car Park API",
         observedAt: iso(-4),
+        liveForMs: 15 * 60_000,
       },
     ],
     notShown: [

@@ -6,9 +6,11 @@ import {
   carParkAvailability,
   evidenceFromConfidence,
   venueBayAvailability,
+  venueBayReading,
 } from "@/lib/transport/availability/availability-states";
 import type { CarParkReading } from "@/lib/transport/availability/carparks";
 import {
+  ageFeature,
   buildTransportMap,
   offsetMetres,
   searchFeatures,
@@ -127,9 +129,25 @@ describe("availability states", () => {
     expect(
       venueBayAvailability(venue(4, 1, minutes(-10), "conflict"), arriveAt),
     ).toBe("awaiting_verification");
+    // A stale or far-off free-bay update isn't used, as in the ledger row:
+    // the answer falls back to the bay count.
     expect(
       venueBayAvailability(venue(4, 1, minutes(-200), "stale"), arriveAt),
-    ).toBe("stale");
+    ).toBe("unknown");
+    expect(
+      venueBayReading(venue(4, 1, minutes(-240), "conflict"), arriveAt),
+    ).toEqual({
+      state: "unknown",
+      decidedBy: "bay_count",
+      evidence: "declared",
+    });
+    expect(
+      venueBayReading(venue(4, 1, minutes(-10), "conflict"), arriveAt),
+    ).toEqual({
+      state: "awaiting_verification",
+      decidedBy: "free_now",
+      evidence: "conflict",
+    });
     expect(venueBayAvailability(null, arriveAt)).toBe("unknown");
     // No accessible bays: nothing to be available.
     expect(venueBayAvailability(venue(0, null, null), arriveAt)).toBeNull();
@@ -304,7 +322,7 @@ describe("map model", () => {
     });
     const failedReasons = failed.notShown.map((item) => item.reason).join("\n");
     expect(failedReasons).toMatch(/TfNSW couldn't be read/);
-    expect(failedReasons).toMatch(/some may be missing/);
+    expect(failedReasons).toMatch(/some further away may be missing/);
   });
 
   it("starts on the walkable area, between 500 m and 1.6 km each way", () => {
@@ -336,6 +354,80 @@ describe("map model", () => {
       access: { places: [], incomplete: false },
     });
     expect(near.extentMetres).toBe(500);
+  });
+
+  it("includes the destination's own listed amenities, without repeating what the venue published", () => {
+    const model = build({
+      access: {
+        places: [
+          {
+            ...place("dest", [
+              "accessible_parking",
+              "accessible_dropoff",
+              "accessible_toilet",
+              "step_free_entry",
+            ]),
+            distanceMetres: 0,
+            point: centre,
+          },
+        ],
+        incomplete: false,
+      },
+    });
+    const ids = model.features.map((f) => f.id);
+    // The venue's own bays and drop-off stand; the listings for them don't repeat.
+    expect(ids).toContain("venue-bays-dest");
+    expect(ids).toContain("venue-dropoff-dest");
+    expect(ids).not.toContain("access-parking-dest");
+    expect(ids).not.toContain("access-dropoff-dest");
+    const toilet = model.features.find((f) => f.id === "access-toilet-dest")!;
+    expect(toilet).toMatchObject({ east: 0, north: 0, distanceMetres: 0 });
+    expect(toilet.detail).toMatch(/^At the venue: Accessible toilet listed/);
+    expect(ids).toContain("access-stepfree-dest");
+  });
+
+  it("shows the venue bays with the evidence of the fact that answered", () => {
+    const model = build({ venue: venue(3, 1, minutes(-300), "stale") });
+    const bays = model.features.find((f) => f.id === "venue-bays-dest")!;
+    expect(bays).toMatchObject({
+      availability: "unknown",
+      evidence: "declared",
+    });
+    expect(bays.detail).toMatch(/has 3 accessible bays, but not whether/);
+  });
+
+  it("gives a car park destination its own live reading", () => {
+    const model = build({
+      destination: {
+        kind: "car_park",
+        id: "31",
+        name: "Car park 31",
+        suburb: null,
+        point: centre,
+      },
+      venue: null,
+    });
+    const destination = model.features.find((f) => f.layer === "destination")!;
+    expect(destination).toMatchObject({
+      availability: "limited",
+      evidence: "confirmed",
+      source: "TfNSW Car Park API",
+      liveForMs: 15 * 60_000,
+    });
+    expect(destination.detail).toMatch(/general spaces free/);
+  });
+
+  it("ages a live reading on screen, like the car park board, and leaves other facts alone", () => {
+    const model = build();
+    const park = model.features.find((f) => f.id === "carpark-31")!;
+    const observed = Date.parse(park.observedAt!);
+    expect(ageFeature(park, observed + 10 * 60_000)).toBe(park);
+    expect(ageFeature(park, observed + 16 * 60_000)).toMatchObject({
+      availability: "stale",
+      evidence: "stale",
+    });
+    const toilet = model.features.find((f) => f.id === "access-toilet-c")!;
+    expect(ageFeature(toilet, observed + 86_400_000)).toBe(toilet);
   });
 
   it("sorts by distance and searches names, details and layer words", () => {
@@ -386,17 +478,25 @@ describe("nearby accessible places", () => {
       row("far", -33.83, 151.0),
       row("nowhere", 0, 0),
     ]);
-    const result = await findNearbyAccessPlaces(centre, {
-      excludePlaceId: "dest",
-    });
+    const result = await findNearbyAccessPlaces(centre);
     const [args] = db.accessPlace.findMany.mock.calls[0]!;
     expect(args.where.status).toBe("published");
-    expect(args.where.id).toEqual({ not: "dest" });
+    // The destination is included, so its own toilets and entrances show.
+    expect(args.where.id).toBeUndefined();
     expect(args.take).toBe(201);
     expect(args.where.location.is.latitude.gte).toBeLessThan(centre.latitude);
     expect(result.incomplete).toBe(false);
     expect(result.places.map((p) => p.id)).toEqual(["near"]);
     expect(result.places[0]!.features).toEqual(["accessible_toilet"]);
+  });
+
+  it("says when it returns fewer places than it found", async () => {
+    db.accessPlace.findMany.mockResolvedValue(
+      Array.from({ length: 31 }, (_, i) => row(`p${i}`, -33.8151, 151.0001)),
+    );
+    const result = await findNearbyAccessPlaces(centre);
+    expect(result.places).toHaveLength(30);
+    expect(result.incomplete).toBe(true);
   });
 
   it("says when more rows matched than it reads", async () => {

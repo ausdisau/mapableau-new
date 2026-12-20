@@ -77,31 +77,78 @@ export function carParkAvailability(
   }
 }
 
+export type VenueBayReading = {
+  /** Null when the venue says it has no accessible bays: nothing to be free. */
+  state: AvailabilityState | null;
+  /** Which fact gave the answer, so the evidence shown is that fact's. */
+  decidedBy: "free_now" | "bay_count" | "nothing";
+  evidence: EvidenceState;
+};
+
+function nearArrival(observedAt: string | null, arriveAt: Date): boolean {
+  const observed = observedAt ? Date.parse(observedAt) : NaN;
+  return (
+    Number.isFinite(observed) &&
+    Math.abs(arriveAt.getTime() - observed) <= BAYS_FREE_NOW_MAX_AGE_MS
+  );
+}
+
 /**
- * Accessible bays at the venue, for the arrival time. Only a "free now" update
- * near the arrival time can say available or occupied; a bay count alone says
- * the bays exist, not whether one will be free. Returns null when the venue
- * says it has no accessible bays, because there is nothing to be available.
+ * Accessible bays at the venue, for the arrival time, by the same rule as the
+ * ledger row: a "free now" update counts only near the arrival time (and only
+ * as said or disputed); otherwise the bay count says the bays exist, not
+ * whether one will be free.
  */
+export function venueBayReading(
+  venue: VenueParkingFacts | null,
+  arriveAt: Date,
+): VenueBayReading {
+  if (!venue)
+    return { state: "unknown", decidedBy: "nothing", evidence: "unknown" };
+  const free = venue.baysFreeNow;
+  if (
+    free.value !== null &&
+    (free.state === "declared" || free.state === "conflict") &&
+    nearArrival(free.observedAt, arriveAt)
+  ) {
+    return {
+      state:
+        free.state === "conflict"
+          ? "awaiting_verification"
+          : free.value > 0
+            ? "available"
+            : "occupied",
+      decidedBy: "free_now",
+      evidence: free.state,
+    };
+  }
+  const total = venue.baysTotal;
+  if (
+    total.value !== null &&
+    (total.state === "confirmed" ||
+      total.state === "declared" ||
+      total.state === "stale" ||
+      total.state === "conflict")
+  ) {
+    return {
+      state:
+        total.state === "conflict"
+          ? "awaiting_verification"
+          : total.value === 0
+            ? null
+            : "unknown",
+      decidedBy: "bay_count",
+      evidence: total.state,
+    };
+  }
+  return { state: "unknown", decidedBy: "nothing", evidence: "unknown" };
+}
+
 export function venueBayAvailability(
   venue: VenueParkingFacts | null,
   arriveAt: Date,
 ): AvailabilityState | null {
-  if (!venue) return "unknown";
-  const freeNow = venue.baysFreeNow;
-  if (freeNow.state === "conflict") return "awaiting_verification";
-  if (freeNow.value !== null && freeNow.state === "stale") return "stale";
-  if (freeNow.value !== null && freeNow.state === "declared") {
-    const observed = freeNow.observedAt ? Date.parse(freeNow.observedAt) : NaN;
-    const coversArrival =
-      Number.isFinite(observed) &&
-      Math.abs(arriveAt.getTime() - observed) <= BAYS_FREE_NOW_MAX_AGE_MS;
-    if (coversArrival) return freeNow.value > 0 ? "available" : "occupied";
-  }
-  const total = venue.baysTotal;
-  if (total.state === "conflict") return "awaiting_verification";
-  if (total.value === 0 && total.state !== "withdrawn") return null;
-  return "unknown";
+  return venueBayReading(venue, arriveAt).state;
 }
 
 /**

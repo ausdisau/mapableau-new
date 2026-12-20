@@ -43,18 +43,20 @@ export type NearbyAccessResult = {
   incomplete: boolean;
 };
 
+/**
+ * Includes the destination itself when it is a place, so its own toilets and
+ * entrances are on the map; the map model drops any duplicate of what the
+ * venue published directly.
+ */
 export async function findNearbyAccessPlaces(
   centre: GeoPoint,
-  options: { excludePlaceId?: string | null; limit?: number } = {},
+  options: { limit?: number } = {},
 ): Promise<NearbyAccessResult> {
   if (!isValidPoint(centre)) return { places: [], incomplete: false };
   const box = boundingBox(centre, NEARBY_ACCESS_RADIUS_M);
   const rows = await prisma.accessPlace.findMany({
     where: {
       status: "published",
-      ...(options.excludePlaceId
-        ? { id: { not: options.excludePlaceId } }
-        : {}),
       location: {
         is: {
           latitude: { gte: box.minLatitude, lte: box.maxLatitude },
@@ -78,9 +80,9 @@ export async function findNearbyAccessPlaces(
     },
   });
 
-  const incomplete = rows.length > MAX_ROWS;
+  const limit = options.limit ?? 30;
   const mapped = new Set<string>(MAPPED_ACCESS_FEATURES);
-  const places = rows
+  const within = rows
     .slice(0, MAX_ROWS)
     .flatMap((row): NearbyAccessPlace[] => {
       if (!row.location) return [];
@@ -105,8 +107,11 @@ export async function findNearbyAccessPlaces(
         },
       ];
     })
-    .sort((a, b) => a.distanceMetres - b.distanceMetres)
-    .slice(0, options.limit ?? 30);
+    .sort((a, b) => a.distanceMetres - b.distanceMetres);
 
-  return { places, incomplete };
+  return {
+    places: within.slice(0, limit),
+    // Cut short by the row bound, or by the number of places returned.
+    incomplete: rows.length > MAX_ROWS || within.length > limit,
+  };
 }

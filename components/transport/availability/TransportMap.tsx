@@ -18,6 +18,7 @@ import {
   MAP_LAYERS,
   MAP_LAYER_WORDS,
   WALKING_RINGS_M,
+  ageFeature,
   searchFeatures,
   sortByDistance,
   type FeatureLayerId,
@@ -33,6 +34,7 @@ import {
   AvailabilityGlyphShapes,
   AvailabilityMark,
 } from "./AvailabilityMark";
+import { useNow } from "./use-now";
 
 /** View widths as a share of the first view; index 1 is the first view. */
 const ZOOMS = [4, 2, 1, 0.5, 0.25, 0.125] as const;
@@ -313,18 +315,23 @@ export function TransportMap({
   const [order, setOrder] = useState<"distance" | "name">("distance");
   const [announcement, setAnnouncement] = useState("");
 
+  // Live readings age on screen, as on the car park board.
+  const now = useNow();
+  const features = useMemo(
+    () => model.features.map((feature) => ageFeature(feature, now)),
+    [model.features, now],
+  );
+
   const half = model.extentMetres * ZOOMS[zoom]!;
   const markerSize = half * 0.042;
 
   const layersPresent = useMemo(() => {
     const present = new Set<TransportMapLayerId>(["walking_rings"]);
-    for (const feature of model.features) present.add(feature.layer);
+    for (const feature of features) present.add(feature.layer);
     return MAP_LAYERS.filter((layer) => present.has(layer));
-  }, [model.features]);
+  }, [features]);
 
-  const visible = model.features.filter(
-    (feature) => !hidden.has(feature.layer),
-  );
+  const visible = features.filter((feature) => !hidden.has(feature.layer));
   const matches = new Set(searchFeatures(visible, query).map((f) => f.id));
   const listed = (
     order === "distance"
@@ -333,7 +340,7 @@ export function TransportMap({
   ).filter((feature) => matches.has(feature.id));
   const placed = fanOut(visible, markerSize * 2.3);
   const selected =
-    model.features.find((feature) => feature.id === selectedId) ?? null;
+    features.find((feature) => feature.id === selectedId) ?? null;
   const outside = visible.filter(
     (feature) =>
       Math.abs(feature.east - centre.east) > half ||
