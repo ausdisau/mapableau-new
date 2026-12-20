@@ -375,12 +375,17 @@ export function buildTransportMap(input: {
   return { features, extentMetres, notShown };
 }
 
+/** Nearest first; the destination leads anything at the same spot. */
 export function sortByDistance(
   features: TransportMapFeature[],
 ): TransportMapFeature[] {
+  const rank = (feature: TransportMapFeature) =>
+    feature.layer === "destination" ? 0 : 1;
   return [...features].sort(
     (a, b) =>
-      a.distanceMetres - b.distanceMetres || a.name.localeCompare(b.name),
+      a.distanceMetres - b.distanceMetres ||
+      rank(a) - rank(b) ||
+      a.name.localeCompare(b.name),
   );
 }
 
