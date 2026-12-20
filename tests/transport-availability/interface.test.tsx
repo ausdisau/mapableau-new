@@ -218,6 +218,41 @@ describe("provider workspace", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("starts fresh when switching organisation, so no other fleet's vehicle is kept", async () => {
+    const fetchMock = vi.fn(() => json({ window: {} }, 201));
+    vi.stubGlobal("fetch", fetchMock);
+    const { rerender } = render(
+      <ProviderAvailabilityWorkspace workspace={workspace} />,
+    );
+    const other = {
+      ...workspace,
+      operator: {
+        ...workspace.operator!,
+        organisationId: "org-2",
+        vehicles: [
+          {
+            ...workspace.operator!.vehicles[0]!,
+            id: "v9",
+            displayName: "Bus 9 (sample)",
+          },
+        ],
+      },
+    };
+    rerender(<ProviderAvailabilityWorkspace workspace={other} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Publish window" }),
+    );
+    await screen.findByText(/Published/);
+    const [, init] = fetchMock.mock.calls[0]! as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      organisationId: "org-2",
+      vehicleId: "v9",
+    });
+  });
+
   it("hides publishing from staff who can only read", () => {
     render(
       <ProviderAvailabilityWorkspace

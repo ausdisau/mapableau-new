@@ -697,7 +697,7 @@ export function ProviderAvailabilityWorkspace({
             title="Vehicle availability"
             intro="Publish when each vehicle is free for trips or out of service. Participants see a count per provider, never your registration numbers."
           >
-            <VehicleWindows operator={operator} />
+            <VehicleWindows key={operator.organisationId} operator={operator} />
           </Section>
         </>
       ) : null}
