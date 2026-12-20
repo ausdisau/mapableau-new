@@ -91,12 +91,30 @@ function freshAt(reading: CarParkReading, now: number): boolean {
 }
 
 function carParks(snapshot: ParticipantSnapshot, now: number): GlanceAnswer {
+  // When the trip is to a car park, the card is about that car park.
+  const toCarPark = snapshot.destination.kind === "car_park";
   const base = {
     id: "car_parks" as const,
-    question: "General spaces at a commuter car park nearby",
+    question: toCarPark
+      ? "General spaces at this car park"
+      : "General spaces at a commuter car park nearby",
     target: "parking" as const,
   };
   const feed = snapshot.carParks;
+  const readings = toCarPark
+    ? feed.readings.filter(
+        (reading) => reading.facilityId === snapshot.destination.id,
+      )
+    : feed.readings;
+  // A partial read can't say the nearest one shown is the nearest there is.
+  const partial =
+    feed.incomplete && !toCarPark
+      ? " Some car parks couldn't be read, so a closer one may be missing."
+      : "";
+  const place = (reading: CarParkReading) =>
+    toCarPark
+      ? reading.name
+      : `${reading.name}, ${formatDistance(reading.distanceMetres)} away`;
   if (!feed.enabled) {
     return {
       ...base,
@@ -113,7 +131,17 @@ function carParks(snapshot: ParticipantSnapshot, now: number): GlanceAnswer {
       evidence: "unknown",
     };
   }
-  if (feed.readings.length === 0) {
+  if (readings.length === 0) {
+    if (toCarPark) {
+      return {
+        ...base,
+        answer: feed.incomplete
+          ? "TfNSW didn't answer for this car park just now. Try again in a minute."
+          : "TfNSW sent no reading for this car park.",
+        availability: "unknown",
+        evidence: "unknown",
+      };
+    }
     return feed.incomplete
       ? {
           ...base,
@@ -129,29 +157,29 @@ function carParks(snapshot: ParticipantSnapshot, now: number): GlanceAnswer {
           evidence: "confirmed",
         };
   }
-  const fresh = feed.readings.find((reading) => freshAt(reading, now));
+  const fresh = readings.find((reading) => freshAt(reading, now));
   if (fresh) {
     return {
       ...base,
-      answer: `${describeGeneralSpaces(fresh)} at ${fresh.name}, ${formatDistance(fresh.distanceMetres)} away. That's now, not when you arrive, and accessible bays aren't counted.`,
+      answer: `${describeGeneralSpaces(fresh)} at ${place(fresh)}. That's now, not when you arrive, and accessible bays aren't counted.${partial}`,
       availability: carParkAvailability(fresh),
       evidence: "confirmed",
     };
   }
   // Nothing current: say so, and never call an old count "now".
-  const nearest = feed.readings[0]!;
+  const nearest = readings[0]!;
   const fact = nearest.generalSpacesFree;
   if (fact.value === null) {
     return {
       ...base,
-      answer: `TfNSW sent no usable count for ${nearest.name}, ${formatDistance(nearest.distanceMetres)} away.`,
+      answer: `TfNSW sent no usable count for ${place(nearest)}.${partial}`,
       availability: "unknown",
       evidence: "unknown",
     };
   }
   return {
     ...base,
-    answer: `The latest reading for ${nearest.name}, ${formatDistance(nearest.distanceMetres)} away${fact.observedAt ? `, is from ${formatSydneyClock(fact.observedAt)}` : ""}. It's too old to rely on. Check again for a current count.`,
+    answer: `The latest reading for ${place(nearest)}${fact.observedAt ? `, is from ${formatSydneyClock(fact.observedAt)}` : ""}. It's too old to rely on. Check again for a current count.${partial}`,
     availability: "stale",
     evidence: "stale",
   };
@@ -199,13 +227,18 @@ function vehicle(snapshot: ParticipantSnapshot): GlanceAnswer {
 
 function dropOff(snapshot: ParticipantSnapshot): GlanceAnswer {
   const row = snapshot.rows.find((candidate) => candidate.id === "drop-off");
-  const nearby = snapshot.map.features.filter(
-    (feature) => feature.layer === "drop_off" && feature.distanceMetres > 0,
+  // Listed points, including one listed at the venue itself; not the
+  // venue's own update, which the row already reports.
+  const listed = snapshot.map.features.filter(
+    (feature) =>
+      feature.layer === "drop_off" && !feature.id.startsWith("venue-dropoff-"),
   );
-  const closest = nearby.sort((a, b) => a.distanceMetres - b.distanceMetres)[0];
-  const elsewhere = closest
-    ? ` A listed drop-off point is ${formatDistance(closest.distanceMetres)} away.`
-    : "";
+  const closest = listed.sort((a, b) => a.distanceMetres - b.distanceMetres)[0];
+  const elsewhere = !closest
+    ? ""
+    : closest.distanceMetres === 0 && snapshot.destination.kind === "place"
+      ? " A drop-off point is listed at the venue, but the venue hasn't confirmed it."
+      : ` A listed drop-off point is ${formatDistance(closest.distanceMetres)} away.`;
   const base = {
     id: "drop_off" as const,
     question: "An accessible drop-off point",

@@ -149,6 +149,38 @@ describe("at a glance", () => {
     expect(later.answer).not.toMatch(/That's now/);
   });
 
+  it("talks about the car park itself when the trip is to a car park", () => {
+    const card = glance({
+      destination: {
+        kind: "car_park",
+        id: "31",
+        name: "Sample Station Car Park",
+        suburb: null,
+      },
+    }).car_parks!;
+    expect(card.question).toBe("General spaces at this car park");
+    expect(card.answer).toMatch(
+      /^~14 general spaces free at Sample Station Car Park\./,
+    );
+    expect(card.answer).not.toMatch(/away/);
+    const missing = glance({
+      destination: { kind: "car_park", id: "99", name: "Unread", suburb: null },
+    }).car_parks!;
+    expect(missing).toMatchObject({
+      availability: "unknown",
+      evidence: "unknown",
+    });
+    expect(missing.answer).toBe("TfNSW sent no reading for this car park.");
+  });
+
+  it("says a closer car park may be missing when some couldn't be read", () => {
+    const card = glance({
+      carParks: { ...snapshot.carParks, incomplete: true },
+    }).car_parks!;
+    expect(card.availability).toBe("limited");
+    expect(card.answer).toMatch(/a closer one may be missing/);
+  });
+
   it("says a vehicle lookup that couldn't be read is unknown, not none", () => {
     const rows = snapshot.rows.map((row) =>
       row.id === "vehicles"
@@ -207,6 +239,33 @@ describe("at a glance", () => {
     const disputed = glance({ rows }).drop_off!;
     expect(disputed.evidence).toBe("conflict");
     expect(disputed.answer).toMatch(/disagree/);
+  });
+
+  it("mentions a drop-off listed at the venue when the venue hasn't said", () => {
+    const rows = snapshot.rows.map((row) =>
+      row.id === "drop-off"
+        ? { ...row, met: "unknown" as const, evidence: "unknown" as const }
+        : row,
+    );
+    const listedHere = {
+      ...snapshot.map.features.find((f) => f.id === "access-dropoff-place-9")!,
+      id: "access-dropoff-place-1",
+      east: 0,
+      north: 0,
+      distanceMetres: 0,
+    };
+    const map = {
+      ...snapshot.map,
+      features: [
+        ...snapshot.map.features.filter(
+          (f) => f.id !== "venue-dropoff-place-1",
+        ),
+        listedHere,
+      ],
+    };
+    expect(glance({ rows, map }).drop_off!.answer).toBe(
+      "The venue hasn't said. A drop-off point is listed at the venue, but the venue hasn't confirmed it.",
+    );
   });
 
   it("points to a listed drop-off point nearby when the venue has none", () => {
