@@ -237,8 +237,8 @@ function dropOff(snapshot: ParticipantSnapshot): GlanceAnswer {
   const elsewhere = !closest
     ? ""
     : closest.distanceMetres === 0 && snapshot.destination.kind === "place"
-      ? " A drop-off point is listed at the venue, but the venue hasn't confirmed it."
-      : ` A listed drop-off point is ${formatDistance(closest.distanceMetres)} away.`;
+      ? " A drop-off or pick-up point is listed at the venue, but the venue hasn't confirmed it."
+      : ` A listed drop-off or pick-up point is ${formatDistance(closest.distanceMetres)} away.`;
   const base = {
     id: "drop_off" as const,
     question: "An accessible drop-off point",

@@ -229,7 +229,7 @@ describe("at a glance", () => {
       destination: { kind: "car_park", id: "31", name: "x", suburb: null },
     }).drop_off!;
     expect(carPark.answer).toBe(
-      "This is a car park. MapAble has no drop-off information for it. A listed drop-off point is 80 m away.",
+      "This is a car park. MapAble has no drop-off information for it. A listed drop-off or pick-up point is 80 m away.",
     );
     const rows = snapshot.rows.map((row) =>
       row.id === "drop-off"
@@ -264,7 +264,7 @@ describe("at a glance", () => {
       ],
     };
     expect(glance({ rows, map }).drop_off!.answer).toBe(
-      "The venue hasn't said. A drop-off point is listed at the venue, but the venue hasn't confirmed it.",
+      "The venue hasn't said. A drop-off or pick-up point is listed at the venue, but the venue hasn't confirmed it.",
     );
   });
 
@@ -273,7 +273,7 @@ describe("at a glance", () => {
       row.id === "drop-off" ? { ...row, met: "no" as const } : row,
     );
     expect(glance({ rows }).drop_off!.answer).toBe(
-      "The venue says there isn't one. A listed drop-off point is 80 m away.",
+      "The venue says there isn't one. A listed drop-off or pick-up point is 80 m away.",
     );
   });
 });
