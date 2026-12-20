@@ -29,6 +29,7 @@ import {
 } from "@/lib/transport/availability/sydney-clock";
 
 import { CarParkBoard } from "./CarParkBoard";
+import { TransportMap } from "./TransportMap";
 import { useNow } from "./use-now";
 
 const FIELD =
@@ -540,6 +541,15 @@ function SnapshotView({
           label="What we know about getting there"
         />
       </div>
+
+      <TransportMap
+        // A new place starts a fresh view (positions are relative to it);
+        // checking the same place again keeps the view.
+        key={`${snapshot.destination.kind}-${snapshot.destination.id}`}
+        model={snapshot.map}
+        destinationName={snapshot.destination.name}
+        headingId={`${idBase}-map`}
+      />
 
       <CarParkBoard
         headingId={`${idBase}-carparks`}

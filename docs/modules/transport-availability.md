@@ -27,6 +27,28 @@ TfNSW's `spots` total "does not include motorcycle and disabled bay". MapAble th
 
 The TfNSW On-Street Parking API (Campbelltown bay sensors) is being decommissioned, so it is not used.
 
+## Map and list around the destination
+
+Each check also returns `map`: what is around the destination, as layers, for a drawn map and a list with the same entries (`lib/transport/availability/map-model.ts`, `components/transport/availability/TransportMap.tsx`).
+
+| Layer                       | Source                                                                          | Availability shown                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Where you're going          | The chosen venue or car park                                                    | —                                                                                        |
+| Accessible parking          | The venue's own update; published Access Graph places with `accessible_parking` | Venue: from a "free now" update near the arrival time. Listed places: always Unknown     |
+| Live car parks              | TfNSW Car Park API (up to 8 within 3 km)                                        | Available, Limited availability, Occupied, Stale information or Unknown (general spaces) |
+| Drop-off and pick-up points | Venue update; Access Graph `accessible_dropoff` or `accessible_pickup_point`    | —                                                                                        |
+| Accessible toilets          | Access Graph `accessible_toilet`, `changing_places` or `public_toilet`          | — (a public toilet with no accessibility listed has evidence "No evidence")              |
+| Step-free entrances         | Access Graph `step_free_entry`                                                  | —                                                                                        |
+| Distance rings              | 200, 400 and 800 m, straight line                                               | —                                                                                        |
+
+Availability uses eight states (`lib/transport/availability/availability-states.ts`): Available, Limited availability, Occupied, Temporarily unavailable, Out of service, Awaiting verification, Stale information and Unknown. Each is shown beside its evidence state, never instead of it. Missing information is Unknown, never Available.
+
+- **Drawn here, no tiles.** The map is SVG drawn from this data: no map tiles, no third-party service, no device location. A street-map renderer (the in-repo MapLibre component) is listed in `map-renderers.ts` but off, because it would load tiles from a third party and need the destination's coordinates in the browser. Switching it on needs the owner's approval.
+- **Metres, not coordinates.** Positions leave the server as metres east and north of the destination, rounded to 10 m. Only public places are mapped. Transport providers are listed, not mapped, because some list a home address.
+- **The list is the equivalent.** Everything on the map is in the list, with distance, availability, evidence, source and reading time. The list can be searched, ordered nearest first or A to Z, and filtered by the same layer switches. "Show on map" centres the map on an entry. Zoom and move are buttons; each change is announced.
+- **Absence is explained.** The map says what isn't on it and why: vehicles (MapAble doesn't track where they are), providers, barriers and lift outages (no source yet), and any source that was off or couldn't be read.
+- Nearby places are read from published Access Graph places within 1.5 km (`nearby-access.ts`), at most 200 rows, and the map says when that bound may have cut some off. If the Access Graph can't be read, the rest of the check still returns.
+
 ## Privacy
 
 Provider demand counts trip requests made on MapAble in the last 28 days by destination suburb, Sydney time band and broad need (wheelchair-accessible vehicle or other). No participant id, address, note or exact time leaves `lib/transport/availability/demand.ts`. Groups smaller than k (5, and never lower even if `MAPABLE_TRANSPORT_DEMAND_K` is set lower) are not returned at all; the page says only how many groups are hidden.
@@ -68,3 +90,4 @@ The client tries `GET /v1/carpark/full-list` first and falls back to `GET /v1/ca
 - What a participant chose here is not carried into **Request a trip** yet.
 - The NDIS Commission register has no API, so provider registration is shown as "said, not checked" plus a link to search it.
 - Council accessible-bay datasets (locations only, no live status) are not loaded yet.
+- The map has no streets or paths, so distances are straight lines, not walking routes. There is no source of lift outages, closures or barriers yet.

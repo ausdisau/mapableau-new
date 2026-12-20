@@ -79,4 +79,52 @@ test.describe("Parking and transport check — /transport/availability", () => {
     await waitForAnimations(page);
     await expectNoSeriousViolations(page);
   });
+
+  test("the map's list matches it, and its controls work by keyboard", async ({
+    page,
+  }) => {
+    await page.route("**/api/transport/availability/destinations**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(destinations),
+      }),
+    );
+    await page.route(/\/api\/transport\/availability\?/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(snapshot),
+      }),
+    );
+    await page.goto("/transport/availability", {
+      waitUntil: "domcontentloaded",
+    });
+    await page.getByLabel("Place or suburb").fill("riverside");
+    await page.getByRole("button", { name: "Search" }).click();
+    await page
+      .getByRole("radio", { name: /Riverside Community Theatre/ })
+      .check();
+    await page
+      .getByRole("button", { name: "Check parking and transport" })
+      .click();
+    const list = page
+      .getByRole("heading", { name: "Places on the map, as a list" })
+      .locator("xpath=..")
+      .getByRole("listitem");
+    await expect(list).toHaveCount(snapshot.map.features.length);
+    await expect(page.locator("svg[role=img] [data-feature]")).toHaveCount(
+      snapshot.map.features.length,
+    );
+
+    await page.getByRole("checkbox", { name: "Distance rings" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.locator("[role=status]", { hasText: "Zoomed in" }),
+    ).toHaveCount(1);
+    await waitForAnimations(page);
+    await expectNoSeriousViolations(page);
+  });
 });

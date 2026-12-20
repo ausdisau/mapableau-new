@@ -25,6 +25,7 @@ import {
   type AvailabilityLedgerRow,
   type LedgerSummary,
 } from "./ledger";
+import { buildTransportMap, type TransportMapModel } from "./map-model";
 import {
   findNearbyTransportProviders,
   loadTransportPriceLimits,
@@ -32,6 +33,10 @@ import {
   type NearbyProviders,
   type TransportPriceLimit,
 } from "./ndis";
+import {
+  findNearbyAccessPlaces,
+  type NearbyAccessResult,
+} from "./nearby-access";
 import { unknownFact, type AvailabilityFailure, type GeoPoint } from "./types";
 import { findDeclaredVehicles, type DeclaredVehicleOffer } from "./vehicles";
 import {
@@ -91,7 +96,12 @@ export type ParticipantSnapshot = {
     phone: string | null;
     website: string | null;
   }>;
+  /** What is around the destination, for the map and its list. */
+  map: TransportMapModel;
 };
+
+/** The map shows more car parks than the ledger summarises. */
+const MAP_CARPARK_LIMIT = 8;
 
 const MAX_HOURS_BACK = 1;
 const MAX_DAYS_AHEAD = 60;
@@ -271,7 +281,7 @@ export async function buildParticipantSnapshot(input: {
   }
 
   const carParksEnabled = isTfnswCarParkAvailable();
-  const [carParkFeed, venue, vehicles, priceLimits, providers, budget] =
+  const [carParkFeed, venue, vehicles, priceLimits, providers, budget, access] =
     await Promise.all([
       safeCarParks(),
       destination.kind === "place"
@@ -304,6 +314,12 @@ export async function buildParticipantSnapshot(input: {
         consentId: null,
         synthetic: false,
       }),
+      orFallback<NearbyAccessResult | null>(
+        findNearbyAccessPlaces(destination.point, {
+          destinationId: destination.kind === "place" ? destination.id : null,
+        }),
+        null,
+      ),
     ]);
   // Readings are taken "now": a live count says nothing about tomorrow.
   const readings = nearestCarParks(carParkFeed.parks, destination.point, now);
@@ -325,6 +341,31 @@ export async function buildParticipantSnapshot(input: {
     budget,
   });
 
+  const parkPoints = new Map(
+    carParkFeed.parks.map((park) => [
+      park.facilityId,
+      { latitude: park.latitude ?? NaN, longitude: park.longitude ?? NaN },
+    ]),
+  );
+  const map = buildTransportMap({
+    destination,
+    arriveAt: input.arriveAt,
+    venue,
+    carParks: {
+      enabled: carParksEnabled,
+      failed: carParkFeed.failed,
+      incomplete: carParkFeed.incomplete,
+      located: nearestCarParks(carParkFeed.parks, destination.point, now, {
+        limit: MAP_CARPARK_LIMIT,
+      }).flatMap((reading) => {
+        const point = parkPoints.get(reading.facilityId);
+        return point && isValidPoint(point) ? [{ reading, point }] : [];
+      }),
+    },
+    access,
+  });
+
+  // Coordinates stay on the server: the map gets metres from the destination.
   const { point: _point, ...publicDestination } = destination;
   return {
     ok: true,
@@ -355,5 +396,6 @@ export async function buildParticipantSnapshot(input: {
       }),
     ),
     providers: providers.value?.providers ?? [],
+    map,
   };
 }
