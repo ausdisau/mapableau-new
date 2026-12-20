@@ -29,6 +29,7 @@ import {
 } from "@/lib/transport/availability/sydney-clock";
 
 import { CarParkBoard } from "./CarParkBoard";
+import { useNow } from "./use-now";
 
 const FIELD =
   "w-full rounded-xl border-2 border-input bg-background px-4 text-base text-foreground shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-accent/40 aria-[invalid=true]:border-destructive";
@@ -95,6 +96,7 @@ export function AvailabilityCheck() {
   const id = useId();
   const pathname = usePathname();
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const searchTicket = useRef(0);
 
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -124,13 +126,18 @@ export function AvailabilityCheck() {
       });
       return;
     }
+    // Only the latest search may write results; an earlier one that answers
+    // late must not replace them or pick a place the box no longer shows.
+    const ticket = ++searchTicket.current;
     setProblem(null);
+    setFailure(null);
     setSearching(true);
     setStatus("Searching…");
     try {
       const response = await fetch(
         `/api/transport/availability/destinations?q=${encodeURIComponent(query.trim())}`,
       );
+      if (ticket !== searchTicket.current) return;
       if (response.status === 401) {
         setFailure({
           message: "Sign in to check parking and transport.",
@@ -141,8 +148,15 @@ export function AvailabilityCheck() {
       }
       const data = (await response.json().catch(() => ({}))) as {
         options?: DestinationOption[];
+        error?: string;
       };
-      const found = data.options ?? [];
+      if (ticket !== searchTicket.current) return;
+      if (!response.ok || !Array.isArray(data.options)) {
+        throw new Error(
+          typeof data.error === "string" ? data.error : "search failed",
+        );
+      }
+      const found = data.options;
       setOptions(found);
       setChosen(found.length === 1 ? found[0]! : null);
       setStatus(
@@ -151,18 +165,23 @@ export function AvailabilityCheck() {
           : `${found.length} ${found.length === 1 ? "place" : "places"} found.`,
       );
     } catch {
+      if (ticket !== searchTicket.current) return;
       setFailure({
         message: "We couldn't search just now. Try again.",
         signIn: false,
       });
       setStatus("");
     } finally {
-      setSearching(false);
+      if (ticket === searchTicket.current) setSearching(false);
     }
   }
 
   async function check(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await runCheck();
+  }
+
+  async function runCheck() {
     if (!chosen) {
       setProblem({
         field: "place",
@@ -421,6 +440,8 @@ export function AvailabilityCheck() {
 
       {result ? (
         <SnapshotView
+          onRecheck={() => void runCheck()}
+          rechecking={loading}
           snapshot={result}
           headingRef={resultHeading}
           idBase={id}
@@ -430,15 +451,24 @@ export function AvailabilityCheck() {
   );
 }
 
+/** After this long, live readings in the result are too old to rely on. */
+const RESULT_MAX_AGE_MS = 15 * 60 * 1000;
+
 function SnapshotView({
   snapshot,
   headingRef,
   idBase,
+  onRecheck,
+  rechecking,
 }: {
+  onRecheck: () => void;
+  rechecking: boolean;
   snapshot: ParticipantSnapshot;
   headingRef: RefObject<HTMLHeadingElement>;
   idBase: string;
 }) {
+  const now = useNow();
+  const old = now - Date.parse(snapshot.generatedAt) > RESULT_MAX_AGE_MS;
   const counts = [
     { label: "Known", value: snapshot.summary.known },
     { label: "Met", value: snapshot.summary.met },
@@ -446,6 +476,22 @@ function SnapshotView({
   ];
   return (
     <section aria-labelledby={`${idBase}-result`} className="space-y-10">
+      {old ? (
+        <div className="care-ledger-readable flex flex-wrap items-center gap-4 rounded-xl border-l-4 border-accent bg-card px-5 py-4">
+          <p className="font-bold text-foreground">
+            This check is from {formatSydneyDateTime(snapshot.generatedAt)}.
+            Live car park readings in it are out of date.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRecheck}
+            loading={rechecking}
+          >
+            Check again
+          </Button>
+        </div>
+      ) : null}
       <div className="grid gap-6 rounded-[calc(var(--radius)+8px)] border border-border bg-card p-6 md:grid-cols-[minmax(0,1fr)_auto] md:p-8">
         <div className="min-w-0 space-y-2">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">
@@ -500,6 +546,7 @@ function SnapshotView({
         readings={snapshot.carParks.readings}
         enabled={snapshot.carParks.enabled}
         failed={snapshot.carParks.failed}
+        incomplete={snapshot.carParks.incomplete}
       />
 
       <div className="grid gap-8 lg:grid-cols-2">

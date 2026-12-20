@@ -14,7 +14,7 @@ import type { AvailabilityFact } from "./types";
 
 export const MAX_WINDOW_HOURS = 24;
 export const MAX_DAYS_AHEAD = 60;
-/** A window must cover this long after the participant's time to count. */
+/** A window must cover this long before the arrival time to count. */
 export const DEFAULT_TRIP_MINUTES = 60;
 
 export class VehicleAvailabilityError extends Error {
@@ -106,7 +106,8 @@ export async function listOrganisationVehicles(
   organisationId: string,
   now: Date = new Date(),
 ) {
-  const horizon = new Date(now.getTime() + 14 * 86_400_000);
+  // The whole publishing range, so every window a participant can see can be withdrawn.
+  const horizon = new Date(now.getTime() + (MAX_DAYS_AHEAD + 1) * 86_400_000);
   const vehicles = await prisma.transportVehicle.findMany({
     where: { organisationId },
     orderBy: { displayName: "asc" },
@@ -157,35 +158,75 @@ export async function publishVehicleWindow(
 
   const startAt = new Date(input.startAt);
   const endAt = new Date(input.endAt);
-  const overlap = await prisma.transportVehicleAvailability.findFirst({
-    where: {
-      vehicleId: input.vehicleId,
-      startAt: { lt: endAt },
-      endAt: { gt: startAt },
-    },
-    select: { id: true },
+  const select = {
+    id: true,
+    startAt: true,
+    endAt: true,
+    available: true,
+  } as const;
+  const toDto = (row: {
+    id: string;
+    startAt: Date;
+    endAt: Date;
+    available: boolean;
+  }) => ({
+    id: row.id,
+    startAt: row.startAt.toISOString(),
+    endAt: row.endAt.toISOString(),
+    available: row.available,
   });
-  if (overlap) {
-    throw new VehicleAvailabilityError(
-      "This vehicle already has a window that overlaps. Withdraw it first, then publish the new one.",
-      409,
+
+  try {
+    // Serializable, so two requests can't both see "no overlap" and both insert.
+    return await prisma.$transaction(
+      async (tx) => {
+        const overlaps = await tx.transportVehicleAvailability.findMany({
+          where: {
+            vehicleId: input.vehicleId,
+            startAt: { lt: endAt },
+            endAt: { gt: startAt },
+          },
+          select,
+          take: 2,
+        });
+        const same = overlaps.find(
+          (row) =>
+            row.startAt.getTime() === startAt.getTime() &&
+            row.endAt.getTime() === endAt.getTime() &&
+            row.available === input.available,
+        );
+        // A retried publish of the same window succeeds instead of failing.
+        if (same && overlaps.length === 1)
+          return { ...toDto(same), replayed: true };
+        if (overlaps.length > 0) {
+          throw new VehicleAvailabilityError(
+            "This vehicle already has a window that overlaps. Withdraw it first, then publish the new one.",
+            409,
+          );
+        }
+        const created = await tx.transportVehicleAvailability.create({
+          data: {
+            vehicleId: input.vehicleId,
+            startAt,
+            endAt,
+            available: input.available,
+          },
+          select,
+        });
+        return { ...toDto(created), replayed: false };
+      },
+      { isolationLevel: "Serializable" },
     );
+  } catch (error) {
+    if (error instanceof VehicleAvailabilityError) throw error;
+    if ((error as { code?: string })?.code === "P2034") {
+      throw new VehicleAvailabilityError(
+        "Someone else changed this vehicle's windows at the same time. Try again.",
+        409,
+      );
+    }
+    throw error;
   }
-  const created = await prisma.transportVehicleAvailability.create({
-    data: {
-      vehicleId: input.vehicleId,
-      startAt,
-      endAt,
-      available: input.available,
-    },
-    select: { id: true, startAt: true, endAt: true, available: true },
-  });
-  return {
-    id: created.id,
-    startAt: created.startAt.toISOString(),
-    endAt: created.endAt.toISOString(),
-    available: created.available,
-  };
 }
 
 export async function withdrawVehicleWindow(
@@ -268,12 +309,17 @@ export function groupDeclaredVehicles(
     );
 }
 
+/**
+ * Vehicles declared free for the journey there: the window must cover the
+ * `tripMinutes` before the arrival time, when the participant is travelling.
+ */
 export async function findDeclaredVehicles(
-  tripStart: Date,
+  arriveAt: Date,
   needs: MobilityRequirements,
   tripMinutes: number = DEFAULT_TRIP_MINUTES,
 ): Promise<AvailabilityFact<DeclaredVehicleOffer[]>> {
-  const tripEnd = new Date(tripStart.getTime() + tripMinutes * 60_000);
+  const tripEnd = arriveAt;
+  const tripStart = new Date(arriveAt.getTime() - tripMinutes * 60_000);
   const windows = await prisma.transportVehicleAvailability.findMany({
     where: { startAt: { lt: tripEnd }, endAt: { gt: tripStart } },
     take: 2000,

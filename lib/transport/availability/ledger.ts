@@ -7,7 +7,7 @@ import type { CategoryBudget, NdisEvidence } from "@/lib/ndis/sdk";
 
 import { describeGeneralSpaces, type CarParkReading } from "./carparks";
 import { formatDistance } from "./geo";
-import type { NearbyTransportProvider, TransportPriceLimit } from "./ndis";
+import type { NearbyProviders, TransportPriceLimit } from "./ndis";
 import { formatSydneyClock } from "./sydney-clock";
 import type { AvailabilityFact, EvidenceState } from "./types";
 import type { DeclaredVehicleOffer } from "./vehicles";
@@ -30,15 +30,16 @@ export type LedgerInputs = {
   arriveAt: Date;
   destinationKind: "place" | "car_park";
   venue: VenueParkingFacts | null;
-  carParks: { enabled: boolean; readings: CarParkReading[]; failed: boolean };
+  carParks: {
+    enabled: boolean;
+    readings: CarParkReading[];
+    failed: boolean;
+    incomplete?: boolean;
+  };
   vehicles: AvailabilityFact<DeclaredVehicleOffer[]>;
   needsWheelchairVehicle: boolean;
   priceLimits: AvailabilityFact<TransportPriceLimit[]>;
-  providers: AvailabilityFact<{
-    total: number;
-    providers: NearbyTransportProvider[];
-    sourceDate: string | null;
-  }>;
+  providers: AvailabilityFact<NearbyProviders>;
   budget: NdisEvidence<CategoryBudget>;
 };
 
@@ -121,7 +122,8 @@ function accessibleBayRow(
           ? `The venue says it has ${total.value} accessible ${total.value === 1 ? "bay" : "bays"}, but hasn't said whether one is free near your time. ${total.note}`
           : `The venue says it has no accessible bays. ${total.note}`,
       known: true,
-      met: total.value > 0 ? "unknown" : "no",
+      // A disputed count can't settle the question either way.
+      met: total.value > 0 || total.state === "conflict" ? "unknown" : "no",
       evidence: total.state,
     };
   }
@@ -189,6 +191,16 @@ function carParkRow(
       evidence: "unknown",
     };
   }
+  if (carParks.readings.length === 0 && carParks.incomplete) {
+    return {
+      ...base,
+      explanation:
+        "TfNSW didn't answer for some car parks just now, so MapAble can't say whether one is nearby. Try again in a minute.",
+      known: false,
+      met: "unknown",
+      evidence: "unknown",
+    };
+  }
   if (carParks.readings.length === 0) {
     return {
       ...base,
@@ -202,7 +214,8 @@ function carParkRow(
   const fresh = carParks.readings.filter(
     (reading) => reading.generalSpacesFree.state === "confirmed",
   );
-  const nearest = carParks.readings[0]!;
+  // Describe the nearest reading that backs the evidence shown, not a stale one.
+  const nearest = fresh[0] ?? carParks.readings[0]!;
   const summary = `${nearest.name} (${formatDistance(nearest.distanceMetres)} away): ${describeGeneralSpaces(nearest)}.`;
   const evidence: EvidenceState =
     fresh.length > 0
@@ -229,7 +242,7 @@ function carParkRow(
       : "";
   return {
     ...base,
-    explanation: `${summary} These are estimates for general spaces only. Accessible bays aren't counted in this feed.${later}`,
+    explanation: `${summary} These are estimates for general spaces only. Accessible bays aren't counted in this feed.${later}${carParks.incomplete ? " Some car parks couldn't be read just now." : ""}`,
     known: fresh.length > 0,
     met,
     evidence,
@@ -302,7 +315,7 @@ function providerRow(
       providers.value === null
         ? providers.note
         : total > 0
-          ? `${total} ${total === 1 ? "outlet" : "outlets"} listed. ${providers.note}`
+          ? `${providers.value.totalIsMinimum ? "At least " : ""}${total} ${total === 1 ? "outlet" : "outlets"} listed. ${providers.note}`
           : `None listed within 15 km. ${providers.note}`,
     known: providers.value !== null,
     met: providers.value === null ? "unknown" : total > 0 ? "yes" : "no",

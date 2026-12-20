@@ -77,7 +77,20 @@ export function sydneyWallClockToIso(value: string): string | null {
   const wall = Date.UTC(year, month - 1, day, hour, minute, second);
   // Second pass settles the offset when the first guess crosses a DST change.
   const first = wall - sydneyOffsetMs(wall);
-  return new Date(wall - sydneyOffsetMs(first)).toISOString();
+  const instant = wall - sydneyOffsetMs(first);
+  // A time skipped when clocks go forward (2:30 am on the first Sunday in
+  // October) doesn't exist in Sydney; say so rather than shift it.
+  const back = sydneyParts(instant);
+  if (
+    back.year !== year ||
+    back.month !== month ||
+    back.day !== day ||
+    back.hour !== hour ||
+    back.minute !== minute
+  ) {
+    return null;
+  }
+  return new Date(instant).toISOString();
 }
 
 /**

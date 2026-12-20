@@ -15,7 +15,12 @@ export const metadata: Metadata = {
     "Transport providers publish when vehicles are free; venue owners publish accessible parking. Demand is shown in groups only.",
 };
 
-export default async function ProviderAvailabilityPage() {
+export default async function ProviderAvailabilityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ organisationId?: string | string[] }>;
+}) {
+  const requested = (await searchParams).organisationId;
   const user = await requireAuth(
     "/login?callbackUrl=/transport/availability/provider",
   );
@@ -24,7 +29,9 @@ export default async function ProviderAvailabilityPage() {
     return <AvailabilitySwitchedOff title="Publish availability" />;
   }
 
-  const workspace = await loadProviderWorkspace(user);
+  const workspace = await loadProviderWorkspace(user, {
+    organisationId: typeof requested === "string" ? requested : null,
+  });
   if (!workspace.operator && workspace.venues.length === 0) {
     return (
       <TransportAccessDenied

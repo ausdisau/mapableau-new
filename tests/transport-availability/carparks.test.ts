@@ -222,8 +222,9 @@ describe("listTfnswCarParks", () => {
       expect(url).toContain("/v1/carpark/full-list");
       return respond(200, [TALLAWONG]);
     });
-    const parks = await listTfnswCarParks();
-    expect(parks.map((p) => p.facilityId)).toEqual(["1"]);
+    const feed = await listTfnswCarParks();
+    expect(feed.parks.map((p) => p.facilityId)).toEqual(["1"]);
+    expect(feed.missingFacilities).toBe(0);
     const [, init] = fetchMock.mock.calls[0]!;
     expect(init.headers.Authorization).toBe("apikey test-key");
   });
@@ -241,7 +242,19 @@ describe("listTfnswCarParks", () => {
       if (facility === "2") return respond(500, {});
       return respond(200, TALLAWONG);
     });
-    const parks = await listTfnswCarParks();
-    expect(parks.map((p) => p.facilityId)).toEqual(["1"]);
+    const feed = await listTfnswCarParks();
+    expect(feed.parks.map((p) => p.facilityId)).toEqual(["1"]);
+    // Facility 2 failed: "no car park nearby" can't be claimed.
+    expect(feed.missingFacilities).toBe(1);
+  });
+
+  it("treats a fallback where every facility fails as an outage, not an empty map", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("full-list")) return respond(404, {});
+      const facility = new URL(url).searchParams.get("facility");
+      if (!facility) return respond(200, { "1": "Tallawong Station Car Park" });
+      return respond(503, {});
+    });
+    await expect(listTfnswCarParks()).rejects.toThrow(/no readable car parks/);
   });
 });

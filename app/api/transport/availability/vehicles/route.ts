@@ -63,7 +63,7 @@ export async function POST(req: Request) {
   try {
     const orgId = await requireProviderOrgId(user, parsed.data.organisationId);
     const window = await publishVehicleWindow(orgId, parsed.data);
-    return jsonOk({ window }, 201);
+    return jsonOk({ window }, window.replayed ? 200 : 201);
   } catch (error) {
     return availabilityErrorResponse(error) ?? handleTransportRouteError(error);
   }

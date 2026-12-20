@@ -6,6 +6,7 @@
 import { getUserOrganisationIds } from "@/lib/api/organisation-scope";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { hasPermission } from "@/lib/auth/permissions";
+import { prisma } from "@/lib/prisma";
 import { canAccessOperatorTransport } from "@/lib/transport/transport-ui-access";
 
 import { loadDemandSignal, type DemandSignal } from "./demand";
@@ -25,6 +26,8 @@ import {
 export type ProviderWorkspace = {
   operator: null | {
     organisationId: string;
+    /** Every transport organisation this person belongs to, for switching. */
+    organisations: Array<{ id: string; name: string }>;
     canManage: boolean;
     vehicles: Awaited<ReturnType<typeof listOrganisationVehicles>>;
     demand: DemandSignal;
@@ -82,8 +85,9 @@ export function buildProviderStandingRows(
 
 export async function loadProviderWorkspace(
   user: CurrentUser,
-  now: Date = new Date(),
+  options: { organisationId?: string | null; now?: Date } = {},
 ): Promise<ProviderWorkspace> {
+  const now = options.now ?? new Date();
   const venuesPromise = listPublishableVenues(user.id).then((venues) =>
     Promise.all(
       venues.map(async (venue) => ({
@@ -95,8 +99,18 @@ export async function loadProviderWorkspace(
 
   let operator: ProviderWorkspace["operator"] = null;
   if (canAccessOperatorTransport(user)) {
-    const [organisationId] = await getUserOrganisationIds(user.id);
+    const memberships = await getUserOrganisationIds(user.id);
+    // Only an organisation the person belongs to; otherwise their first one.
+    const organisationId =
+      options.organisationId && memberships.includes(options.organisationId)
+        ? options.organisationId
+        : memberships[0];
     if (organisationId) {
+      const organisations = await prisma.organisation.findMany({
+        where: { id: { in: memberships } },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      });
       const [vehicles, demand, standing] = await Promise.all([
         listOrganisationVehicles(organisationId, now),
         loadDemandSignal(now),
@@ -104,6 +118,7 @@ export async function loadProviderWorkspace(
       ]);
       operator = {
         organisationId,
+        organisations,
         canManage:
           hasPermission(user.primaryRole, "transport:manage:org") ||
           hasPermission(user.primaryRole, "transport:manage:any"),

@@ -29,6 +29,7 @@ export const TRANSPORT_REG_GROUP_INDEX = 4;
 export const TRANSPORT_REGISTRATION_GROUP = "0108";
 export const TRANSPORT_SUPPORT_CATEGORY = "02";
 export const PROVIDER_SEARCH_RADIUS_M = 15_000;
+const PROVIDER_READ_BOUND = 5_000;
 export const COMMISSION_REGISTER_URL =
   NDIS_SOURCES.commission_register.officialUrl;
 
@@ -42,6 +43,14 @@ export type TransportPriceLimit = {
   unit: string | null;
   priceLimitCents: number;
   effectiveFrom: string | null;
+};
+
+export type NearbyProviders = {
+  total: number;
+  /** True when more outlets matched than were read, so the total is a minimum. */
+  totalIsMinimum: boolean;
+  providers: NearbyTransportProvider[];
+  sourceDate: string | null;
 };
 
 export type NearbyTransportProvider = {
@@ -107,14 +116,16 @@ export async function loadTransportPriceLimits(
     },
   });
 
-  let newestAppliedAt: Date | null = null;
+  // The oldest catalogue behind any shown price decides freshness: one fresh
+  // row must not make an old one look current.
+  let oldestAppliedAt: Date | null = null;
   const limits: TransportPriceLimit[] = [];
   for (const item of items.filter(isTransportItem)) {
     const price = item.cataloguePrices[0];
     if (price) {
       const appliedAt = price.version.appliedAt;
-      if (appliedAt && (!newestAppliedAt || appliedAt > newestAppliedAt))
-        newestAppliedAt = appliedAt;
+      if (appliedAt && (!oldestAppliedAt || appliedAt < oldestAppliedAt))
+        oldestAppliedAt = appliedAt;
       limits.push({
         code: item.code,
         name: item.name,
@@ -136,7 +147,7 @@ export async function loadTransportPriceLimits(
       source: "ndis_pricing_schedule",
       value: limits,
       state: "confirmed",
-      observedAt: newestAppliedAt?.toISOString() ?? null,
+      observedAt: oldestAppliedAt?.toISOString() ?? null,
       note: "From the NDIS support catalogue MapAble imported. National price limits; remote areas differ.",
     },
     PRICING_MAX_AGE_MS,
@@ -150,13 +161,7 @@ export async function findNearbyTransportProviders(
   centre: GeoPoint,
   now: Date = new Date(),
   limit = 5,
-): Promise<
-  AvailabilityFact<{
-    total: number;
-    providers: NearbyTransportProvider[];
-    sourceDate: string | null;
-  }>
-> {
+): Promise<AvailabilityFact<NearbyProviders>> {
   if (!isValidPoint(centre)) {
     return unknownFact(
       "ndis_provider_finder",
@@ -171,7 +176,9 @@ export async function findNearbyTransportProviders(
       latitude: { gte: box.minLatitude, lte: box.maxLatitude },
       longitude: { gte: box.minLongitude, lte: box.maxLongitude },
     },
-    take: 500,
+    // The box is a pre-filter; distance is checked below. Read enough that the
+    // nearest outlets can't be cut off, and say so if the bound is reached.
+    take: PROVIDER_READ_BOUND,
     select: {
       id: true,
       name: true,
@@ -216,6 +223,7 @@ export async function findNearbyTransportProviders(
       source: "ndis_provider_finder",
       value: {
         total: within.length,
+        totalIsMinimum: rows.length >= PROVIDER_READ_BOUND,
         sourceDate: rows[0]?.sourceDate ?? null,
         providers: within.slice(0, limit).map(({ row, distance }) => ({
           id: row.id,

@@ -8,9 +8,18 @@ const createObservation = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/auth-handler", () => ({ requireApiSession: sessionMock }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    accessVenueProfile: { findFirst: findVenueProfile },
-    accessVenueClaim: { findFirst: findVenueClaim },
-    accessObservationRecord: { findMany: vi.fn().mockResolvedValue([]) },
+    accessVenueProfile: {
+      findFirst: findVenueProfile,
+      findUnique: vi.fn().mockResolvedValue({ ownerUserId: "user-1" }),
+    },
+    accessVenueClaim: {
+      findFirst: findVenueClaim,
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    accessObservationRecord: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
   },
 }));
 vi.mock("@/lib/access/infrastructure/observation-service", () => ({

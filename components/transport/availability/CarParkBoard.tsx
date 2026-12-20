@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Live commuter car park readings, set like a station board: one big
  * tabular number per car park, the status in words, and the time of the
@@ -7,12 +9,15 @@
 import { cn } from "@/app/lib/utils";
 import {
   ACCESSIBLE_BAYS_NOT_IN_FEED,
+  CARPARK_MAX_AGE_MS,
   CAR_PARK_STATUS_WORDS,
   type CarParkReading,
   type CarParkStatus,
 } from "@/lib/transport/availability/carparks";
 import { formatDistance } from "@/lib/transport/availability/geo";
 import { formatSydneyClock } from "@/lib/transport/availability/sydney-clock";
+
+import { useNow } from "./use-now";
 
 /** Small red text fails contrast, so "full" is dark text with a red marker. */
 const STATUS_INK: Record<CarParkStatus, string> = {
@@ -53,13 +58,17 @@ export function CarParkBoard({
   readings,
   enabled,
   failed,
+  incomplete = false,
   headingId,
 }: {
   readings: CarParkReading[];
   enabled: boolean;
   failed: boolean;
+  incomplete?: boolean;
   headingId: string;
 }) {
+  // Readings age while the page stays open; re-check every 30 seconds.
+  const now = useNow();
   return (
     <section aria-labelledby={headingId} className="space-y-4">
       <div className="space-y-1">
@@ -82,6 +91,11 @@ export function CarParkBoard({
         <p className="care-ledger-readable rounded-xl border-2 border-border bg-card p-5 text-foreground">
           TfNSW didn&apos;t answer just now. Try again in a minute.
         </p>
+      ) : readings.length === 0 && incomplete ? (
+        <p className="care-ledger-readable rounded-xl border-2 border-border bg-card p-5 text-foreground">
+          TfNSW didn&apos;t answer for some car parks just now, so we can&apos;t
+          say whether one is nearby. Try again in a minute.
+        </p>
       ) : readings.length === 0 ? (
         <p className="care-ledger-readable rounded-xl border border-dashed border-border bg-card p-5 text-foreground">
           There&apos;s no TfNSW commuter car park within 3 km of this place.
@@ -90,8 +104,11 @@ export function CarParkBoard({
         <ol className="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {readings.map((reading) => {
             const free = reading.generalSpacesFree.value;
-            const stale = reading.generalSpacesFree.state === "stale";
             const observedAt = reading.generalSpacesFree.observedAt;
+            const stale =
+              reading.generalSpacesFree.state === "stale" ||
+              (observedAt !== null &&
+                now - Date.parse(observedAt) > CARPARK_MAX_AGE_MS);
             return (
               <li
                 key={reading.facilityId}

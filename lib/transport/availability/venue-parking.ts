@@ -48,7 +48,32 @@ export type VenueParkingInput = {
   baysTotal: number;
   baysFreeNow?: number | null;
   dropOffAvailable?: boolean | null;
+  /**
+   * When the venue entered it (ISO). A retried request carries the same time,
+   * so it is recognised as a replay and a late retry can't look fresher than
+   * it was. Must be within the last 15 minutes; otherwise "now" is used.
+   */
+  observedAt?: string | null;
 };
+
+const MAX_CLIENT_AGE_MS = 15 * 60_000;
+const MAX_CLIENT_SKEW_MS = 2 * 60_000;
+
+/** Pure: the observation time to record for a publication. */
+export function publicationTime(
+  clientIso: string | null | undefined,
+  now: Date,
+): Date {
+  const client = clientIso ? Date.parse(clientIso) : NaN;
+  if (
+    Number.isFinite(client) &&
+    client <= now.getTime() + MAX_CLIENT_SKEW_MS &&
+    client >= now.getTime() - MAX_CLIENT_AGE_MS
+  ) {
+    return new Date(Math.min(client, now.getTime()));
+  }
+  return now;
+}
 
 type ObservationRow = {
   featureKey: string;
@@ -128,30 +153,77 @@ export function foldVenueParking(
           "The venue has not said whether there is an accessible drop-off point.",
         );
 
-  return {
-    baysTotal: numberFact(
-      VENUE_PARKING_FEATURES.baysTotal.featureKey,
-      BAYS_TOTAL_MAX_AGE_MS,
-      "Published more than six months ago; ask the venue.",
-    ),
-    baysFreeNow: numberFact(
-      VENUE_PARKING_FEATURES.baysFreeNow.featureKey,
-      BAYS_FREE_NOW_MAX_AGE_MS,
-      "Published more than two hours ago; bays may have filled.",
-    ),
-    dropOff,
-    note: null,
-  };
+  const baysTotal = numberFact(
+    VENUE_PARKING_FEATURES.baysTotal.featureKey,
+    BAYS_TOTAL_MAX_AGE_MS,
+    "Published more than six months ago; ask the venue.",
+  );
+  let baysFreeNow = numberFact(
+    VENUE_PARKING_FEATURES.baysFreeNow.featureKey,
+    BAYS_FREE_NOW_MAX_AGE_MS,
+    "Published more than two hours ago; bays may have filled.",
+  );
+  const totalRow = newest.get(VENUE_PARKING_FEATURES.baysTotal.featureKey);
+  const freeRow = newest.get(VENUE_PARKING_FEATURES.baysFreeNow.featureKey);
+  if (freeRow && totalRow && totalRow.observedAt > freeRow.observedAt) {
+    // A newer update that left "free now" blank replaces the older reading.
+    baysFreeNow = unknownFact(
+      "venue_declared",
+      "The venue has updated its parking since, without saying how many bays are free.",
+    );
+  } else if (
+    baysFreeNow.value !== null &&
+    baysTotal.value !== null &&
+    baysFreeNow.value > baysTotal.value
+  ) {
+    baysFreeNow = {
+      ...baysFreeNow,
+      state: "conflict",
+      note: "The venue's free-bay count is more than the bays it says it has. A person needs to look.",
+    };
+  }
+
+  return { baysTotal, baysFreeNow, dropOff, note: null };
 }
 
+/** Users who may speak for a venue now: its profile owner and approved claimants. */
+export async function venueOwnerIds(placeId: string): Promise<string[]> {
+  const [profile, claims] = await Promise.all([
+    prisma.accessVenueProfile.findUnique({
+      where: { placeId },
+      select: { ownerUserId: true },
+    }),
+    prisma.accessVenueClaim.findMany({
+      where: { placeId, status: "approved" },
+      select: { userId: true },
+      take: 50,
+    }),
+  ]);
+  return [
+    ...new Set([
+      ...(profile ? [profile.ownerUserId] : []),
+      ...claims.map((claim) => claim.userId),
+    ]),
+  ];
+}
+
+/**
+ * Reads venue parking, trusting only observations made by the venue's current
+ * owners. Anyone signed in can post a "venue" observation through the generic
+ * Access Graph route, so the source type alone proves nothing; a revoked
+ * claim also stops counting.
+ */
 export async function readVenueParking(
   placeId: string,
   now: Date = new Date(),
 ): Promise<VenueParkingFacts> {
+  const owners = await venueOwnerIds(placeId);
+  if (owners.length === 0) return foldVenueParking([], now);
   const rows = await prisma.accessObservationRecord.findMany({
     where: {
       placeId,
       sourceType: "venue",
+      observerUserId: { in: owners },
       featureKey: {
         in: Object.values(VENUE_PARKING_FEATURES).map(
           (feature) => feature.featureKey,
@@ -260,7 +332,7 @@ export async function publishVenueParking(
     );
   }
 
-  const observedAt = now.toISOString();
+  const observedAt = publicationTime(input.observedAt, now).toISOString();
   const base = {
     sourceType: "venue" as const,
     verificationStatus: "venue_reported" as const,
@@ -294,7 +366,19 @@ export async function publishVenueParking(
   }
 
   try {
-    for (const write of writes) await createAccessObservation(write);
+    for (const write of writes) {
+      const replay = await prisma.accessObservationRecord.findFirst({
+        where: {
+          placeId: input.placeId,
+          sourceType: "venue",
+          featureKey: write.featureKey,
+          observerUserId: userId,
+          observedAt: new Date(observedAt),
+        },
+        select: { id: true },
+      });
+      if (!replay) await createAccessObservation(write);
+    }
   } catch (error) {
     if (error instanceof AccessGraphError)
       throw new VenueParkingError(error.message, error.status);

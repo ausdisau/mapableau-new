@@ -97,6 +97,20 @@ describe("participant check", () => {
     ).toBeTruthy();
   });
 
+  it("shows a failed search as a failure, not as 'no places found'", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => json({ error: "Something went wrong." }, 500)),
+    );
+    render(<AvailabilityCheck />);
+    await userEvent.type(screen.getByLabelText("Place or suburb"), "riverside");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /couldn't search/,
+    );
+    expect(screen.queryByText(/No places found/)).toBeNull();
+  });
+
   it("offers sign-in when the session has ended", async () => {
     vi.stubGlobal(
       "fetch",
@@ -113,7 +127,12 @@ describe("participant check", () => {
 });
 
 describe("car park board", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("says Full in words, and says plainly when live data is off", () => {
+    // Fixture readings are a few minutes before 3:00 am UTC on 20 December.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-20T03:00:00.000Z"));
     const { rerender } = render(
       <CarParkBoard
         headingId="cp"
@@ -132,6 +151,34 @@ describe("car park board", () => {
       />,
     );
     expect(screen.getByText(/isn't switched on here yet/)).toBeTruthy();
+  });
+
+  it("marks readings out of date once they age past 15 minutes on screen", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-20T03:20:00.000Z"));
+    render(
+      <CarParkBoard
+        headingId="cp"
+        enabled
+        failed={false}
+        readings={snapshot.carParks.readings}
+      />,
+    );
+    expect(screen.queryByText("no general spaces")).toBeNull();
+    expect(screen.getAllByText("Out of date").length).toBe(3);
+  });
+
+  it("won't say there's no car park nearby when some couldn't be read", () => {
+    render(
+      <CarParkBoard
+        headingId="cp"
+        enabled
+        failed={false}
+        incomplete
+        readings={[]}
+      />,
+    );
+    expect(screen.getByText(/didn't answer for some car parks/)).toBeTruthy();
   });
 });
 
@@ -182,6 +229,44 @@ describe("provider workspace", () => {
     );
     expect(screen.queryByRole("button", { name: "Publish window" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Withdraw/ })).toBeNull();
+  });
+
+  it("recovers the publish button when the connection drops", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+    );
+    render(<ProviderAvailabilityWorkspace workspace={workspace} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Publish window" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /couldn't reach MapAble/,
+    );
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Publish window",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("rejects a free-bay count that isn't a whole number", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ProviderAvailabilityWorkspace workspace={workspace} />);
+    await userEvent.type(
+      screen.getByLabelText("Free right now (optional)"),
+      "two",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Publish parking" }),
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /bays free right now/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rejects a bay count that isn't a whole number before sending", async () => {

@@ -17,6 +17,7 @@ import {
 } from "@/lib/transport/availability/vehicles";
 import {
   foldVenueParking,
+  publicationTime,
   validateVenueParkingInput,
 } from "@/lib/transport/availability/venue-parking";
 
@@ -69,7 +70,7 @@ describe("venue parking", () => {
     const facts = foldVenueParking(
       [
         row("accessible_parking.bays_free_now", 2, 150),
-        row("accessible_parking.bays_total", 4, 10, true),
+        row("accessible_parking.bays_total", 4, 200, true),
       ],
       NOW,
     );
@@ -276,7 +277,9 @@ describe("demand", () => {
     suburb: string | null,
     iso: string,
     wheelchair: boolean,
+    participantId = `p-${Math.random()}`,
   ) => ({
+    participantId,
     dropoffSuburb: suburb,
     scheduledStart: new Date(iso),
     mobilityRequirements: wheelchair
@@ -317,6 +320,88 @@ describe("demand", () => {
     ]);
     expect(result.suppressedCells).toBe(1);
     expect(JSON.stringify(result)).not.toContain("Mount Druitt");
+    expect(JSON.stringify(result)).not.toContain("p-");
+  });
+
+  it("counts people, not requests: five requests from one person stay hidden", () => {
+    const rows = Array.from({ length: 6 }, () =>
+      request("Penrith", "2026-12-14T22:15:00Z", true, "same-person"),
+    );
+    const result = aggregateDemand(rows, 5);
+    expect(result.cells).toEqual([]);
+    expect(result.suppressedCells).toBe(1);
+  });
+});
+
+describe("review fixes", () => {
+  const at = (minutesAgo: number) =>
+    new Date(NOW.getTime() - minutesAgo * 60_000);
+
+  it("drops an older 'free now' once a newer update leaves it blank", () => {
+    const facts = foldVenueParking(
+      [
+        {
+          featureKey: "accessible_parking.bays_free_now",
+          valueJson: 3,
+          observedAt: at(30),
+          disputed: false,
+        },
+        {
+          featureKey: "accessible_parking.bays_total",
+          valueJson: 3,
+          observedAt: at(30),
+          disputed: false,
+        },
+        {
+          featureKey: "accessible_parking.bays_total",
+          valueJson: 0,
+          observedAt: at(5),
+          disputed: false,
+        },
+      ],
+      NOW,
+    );
+    expect(facts.baysTotal.value).toBe(0);
+    expect(facts.baysFreeNow).toMatchObject({ value: null, state: "unknown" });
+  });
+
+  it("flags a free count larger than the total as conflicting", () => {
+    const facts = foldVenueParking(
+      [
+        {
+          featureKey: "accessible_parking.bays_total",
+          valueJson: 2,
+          observedAt: at(10),
+          disputed: false,
+        },
+        {
+          featureKey: "accessible_parking.bays_free_now",
+          valueJson: 4,
+          observedAt: at(10),
+          disputed: false,
+        },
+      ],
+      NOW,
+    );
+    expect(facts.baysFreeNow.state).toBe("conflict");
+  });
+
+  it("keeps a recent client entry time and ignores implausible ones", () => {
+    expect(publicationTime(at(3).toISOString(), NOW).toISOString()).toBe(
+      at(3).toISOString(),
+    );
+    expect(publicationTime(at(60).toISOString(), NOW)).toEqual(NOW);
+    expect(
+      publicationTime(new Date(NOW.getTime() + 10 * 60_000).toISOString(), NOW),
+    ).toEqual(NOW);
+    expect(publicationTime("not a date", NOW)).toEqual(NOW);
+  });
+
+  it("rejects a time skipped when Sydney clocks go forward", () => {
+    expect(sydneyWallClockToIso("2027-10-03T02:30")).toBeNull();
+    expect(sydneyWallClockToIso("2027-10-03T03:30")).toBe(
+      "2027-10-02T16:30:00.000Z",
+    );
   });
 });
 
@@ -414,6 +499,44 @@ describe("participant ledger", () => {
       evidence: "declared",
     });
     expect(summariseLedger(rows)).toMatchObject({ total: 7, met: 2 });
+  });
+
+  it("never calls a disputed zero total 'not met'", () => {
+    const rows = buildParticipantLedger({
+      ...base,
+      venue: foldVenueParking(
+        [
+          {
+            featureKey: "accessible_parking.bays_total",
+            valueJson: 0,
+            observedAt: new Date("2026-12-10T00:00:00Z"),
+            disputed: true,
+          },
+        ],
+        NOW,
+      ),
+    });
+    expect(rows.find((row) => row.id === "accessible-bay")).toMatchObject({
+      met: "unknown",
+      evidence: "conflict",
+    });
+  });
+
+  it("won't say no car park is nearby when some facilities couldn't be read", () => {
+    const rows = buildParticipantLedger({
+      ...base,
+      carParks: {
+        enabled: true,
+        failed: false,
+        incomplete: true,
+        readings: [],
+      },
+    });
+    expect(rows.find((row) => row.id === "car-parks")).toMatchObject({
+      known: false,
+      met: "unknown",
+      evidence: "unknown",
+    });
   });
 
   it("drops venue rows for a car park destination", () => {

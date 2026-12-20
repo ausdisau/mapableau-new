@@ -145,6 +145,7 @@ export const snapshot: ParticipantSnapshot = {
   carParks: {
     enabled: true,
     failed: false,
+    incomplete: false,
     readings: [
       reading("31", "Sample Station Car Park", 650, 14, 1004, "almost_full"),
       reading("32", "Sample North Commuter Car Park", 1400, 236, 410, "free"),
@@ -241,6 +242,7 @@ const venueFacts = (
 export const workspace: ProviderWorkspace = {
   operator: {
     organisationId: "org-1",
+    organisations: [{ id: "org-1", name: "Sample Access Rides" }],
     canManage: true,
     commissionRegisterUrl:
       "https://www.ndiscommission.gov.au/provider-registration/find-registered-provider",

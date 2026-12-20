@@ -17,7 +17,10 @@
  */
 import { isTfnswCarParkAvailable } from "@/lib/config/transport-availability";
 import { tfnswGetJson } from "@/lib/tfnsw/client";
-import { tfnswNotConfiguredError } from "@/lib/tfnsw/tfnsw-api-error";
+import {
+  tfnswNotConfiguredError,
+  tfnswUpstreamError,
+} from "@/lib/tfnsw/tfnsw-api-error";
 import { isValidPoint } from "@/lib/transport/availability/geo";
 import { sydneyWallClockToIso } from "@/lib/transport/availability/sydney-clock";
 
@@ -181,19 +184,30 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+export type TfnswCarParkFeed = {
+  parks: TfnswCarPark[];
+  /**
+   * Facilities TfNSW listed but MapAble couldn't read this time. When this is
+   * more than zero, "no car park nearby" can't be said: the missing one might
+   * be the nearby one.
+   */
+  missingFacilities: number;
+};
+
 /**
  * Every commuter car park TfNSW publishes, with occupancy.
  * Tries the consolidated list first; falls back to the index plus bounded,
- * cached per-facility reads. Throws when the feed is switched off.
+ * cached per-facility reads. Throws when the feed is switched off, and when
+ * nothing at all could be read, so an outage never looks like an empty map.
  */
-export async function listTfnswCarParks(): Promise<TfnswCarPark[]> {
+export async function listTfnswCarParks(): Promise<TfnswCarParkFeed> {
   if (!isTfnswCarParkAvailable()) throw tfnswNotConfiguredError();
 
   try {
     const full = parseTfnswCarParkList(
       await tfnswGetJson<unknown>({ path: "/v1/carpark/full-list" }),
     );
-    if (full.length > 0) return full;
+    if (full.length > 0) return { parks: full, missingFacilities: 0 };
   } catch {
     // Fall through to the per-facility path; the full list is newer.
   }
@@ -201,7 +215,7 @@ export async function listTfnswCarParks(): Promise<TfnswCarPark[]> {
   const ids = parseTfnswFacilityIndex(
     await tfnswGetJson<unknown>({ path: "/v1/carpark" }),
   ).slice(0, CARPARK_FALLBACK_MAX_FACILITIES);
-  const parks = await mapWithConcurrency(
+  const results = await mapWithConcurrency(
     ids,
     FALLBACK_CONCURRENCY,
     async (facility) => {
@@ -217,5 +231,9 @@ export async function listTfnswCarParks(): Promise<TfnswCarPark[]> {
       }
     },
   );
-  return parks.filter((park): park is TfnswCarPark => park !== null);
+  const parks = results.filter((park): park is TfnswCarPark => park !== null);
+  if (parks.length === 0) {
+    throw tfnswUpstreamError(502, "TfNSW returned no readable car parks.");
+  }
+  return { parks, missingFacilities: ids.length - parks.length };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
@@ -85,16 +86,34 @@ function Notice({
   );
 }
 
-async function send(url: string, init: RequestInit): Promise<string | null> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { "content-type": "application/json" },
-  });
-  if (response.ok) return null;
-  const data = (await response.json().catch(() => ({}))) as { error?: string };
-  return typeof data.error === "string"
-    ? data.error
-    : "That didn't save. Try again.";
+type SendResult = { ok: true } | { ok: false; status: number; error: string };
+
+/** Never throws: a dropped connection becomes a message, so controls recover. */
+async function send(url: string, init: RequestInit): Promise<SendResult> {
+  try {
+    const response = await fetch(url, {
+      ...init,
+      headers: { "content-type": "application/json" },
+    });
+    if (response.ok) return { ok: true };
+    const data = (await response.json().catch(() => ({}))) as {
+      error?: string;
+    };
+    return {
+      ok: false,
+      status: response.status,
+      error:
+        typeof data.error === "string"
+          ? data.error
+          : "That didn't save. Try again.",
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: "We couldn't reach MapAble. Check your connection and try again.",
+    };
+  }
 }
 
 function featureWords(features: {
@@ -146,7 +165,7 @@ function VehicleWindows({
       return;
     }
     setSaving(true);
-    const error = await send("/api/transport/availability/vehicles", {
+    const result = await send("/api/transport/availability/vehicles", {
       method: "POST",
       body: JSON.stringify({
         organisationId: operator.organisationId,
@@ -158,24 +177,30 @@ function VehicleWindows({
     });
     setSaving(false);
     setMessage(
-      error
-        ? { tone: "error", text: error }
-        : { tone: "ok", text: "Published. Participants can see it now." },
+      result.ok
+        ? { tone: "ok", text: "Published. Participants can see it now." }
+        : { tone: "error", text: result.error },
     );
-    if (!error) router.refresh();
+    if (result.ok) router.refresh();
   }
 
   async function withdraw(windowId: string) {
-    const error = await send(
+    const result = await send(
       `/api/transport/availability/vehicles?organisationId=${encodeURIComponent(operator.organisationId)}&windowId=${encodeURIComponent(windowId)}`,
       { method: "DELETE" },
     );
-    setMessage(
-      error
-        ? { tone: "error", text: error }
-        : { tone: "ok", text: "Withdrawn." },
-    );
-    if (!error) router.refresh();
+    if (result.ok) {
+      setMessage({ tone: "ok", text: "Withdrawn." });
+    } else if (result.status === 404) {
+      // Usually a retry after the first withdrawal went through.
+      setMessage({
+        tone: "ok",
+        text: "That window is no longer there. The list has been refreshed.",
+      });
+    } else {
+      setMessage({ tone: "error", text: result.error });
+    }
+    if (result.ok || result.status === 404) router.refresh();
   }
 
   if (operator.vehicles.length === 0) {
@@ -316,7 +341,7 @@ function VehicleWindows({
             </div>
             {vehicle.windows.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">
-                No windows in the next 14 days.
+                No windows published ahead.
               </p>
             ) : (
               <ul className="m-0 mt-3 list-none divide-y divide-border p-0">
@@ -390,9 +415,13 @@ function VenueParkingForm({
     tone: "ok" | "error";
     text: string;
   } | null>(null);
+  // Set on the first attempt and kept for retries of the same values.
+  const [enteredAt, setEnteredAt] = useState<string | null>(null);
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const stamp = enteredAt ?? new Date().toISOString();
+    if (!enteredAt) setEnteredAt(stamp);
     const total = Number(baysTotal);
     if (baysTotal.trim() === "" || !Number.isInteger(total) || total < 0) {
       setMessage({
@@ -402,26 +431,43 @@ function VenueParkingForm({
       return;
     }
     const freeNow = baysFreeNow.trim() === "" ? null : Number(baysFreeNow);
+    if (freeNow !== null && (!Number.isInteger(freeNow) || freeNow < 0)) {
+      setMessage({
+        tone: "error",
+        text: "Enter the bays free right now as a whole number, or leave it blank.",
+      });
+      return;
+    }
+    if (freeNow !== null && freeNow > total) {
+      setMessage({
+        tone: "error",
+        text: "Bays free now can't be more than the bays the venue has.",
+      });
+      return;
+    }
     setSaving(true);
-    const error = await send("/api/transport/availability/venue-parking", {
+    const result = await send("/api/transport/availability/venue-parking", {
       method: "POST",
       body: JSON.stringify({
         placeId: venue.id,
         baysTotal: total,
         baysFreeNow: freeNow,
         dropOffAvailable: dropOff === "unsaid" ? null : dropOff === "yes",
+        // When it was entered: a retry keeps this, so it can't look fresher.
+        observedAt: stamp,
       }),
     });
     setSaving(false);
     setMessage(
-      error
-        ? { tone: "error", text: error }
-        : {
+      result.ok
+        ? {
             tone: "ok",
             text: "Published. Participants see it as said by the venue, not checked.",
-          },
+          }
+        : { tone: "error", text: result.error },
     );
-    if (!error) {
+    if (result.ok) {
+      setEnteredAt(null);
       setBaysFreeNow("");
       router.refresh();
     }
@@ -497,7 +543,10 @@ function VenueParkingForm({
               inputMode="numeric"
               pattern="[0-9]*"
               value={baysTotal}
-              onChange={(event) => setBaysTotal(event.target.value)}
+              onChange={(event) => {
+                setBaysTotal(event.target.value);
+                setEnteredAt(null);
+              }}
               className={cn(FIELD, "min-h-12 max-w-[10rem]")}
             />
           </div>
@@ -513,7 +562,10 @@ function VenueParkingForm({
               inputMode="numeric"
               pattern="[0-9]*"
               value={baysFreeNow}
-              onChange={(event) => setBaysFreeNow(event.target.value)}
+              onChange={(event) => {
+                setBaysFreeNow(event.target.value);
+                setEnteredAt(null);
+              }}
               aria-describedby={`${id}-free-help`}
               className={cn(FIELD, "min-h-12 max-w-[10rem]")}
             />
@@ -535,7 +587,10 @@ function VenueParkingForm({
                   name={`${id}-dropoff`}
                   className={BOX}
                   checked={dropOff === value}
-                  onChange={() => setDropOff(value)}
+                  onChange={() => {
+                    setDropOff(value);
+                    setEnteredAt(null);
+                  }}
                 />
                 <span className="care-ledger-readable text-foreground">
                   {words}
@@ -582,6 +637,33 @@ export function ProviderAvailabilityWorkspace({
           only, never by person.
         </p>
       </header>
+
+      {operator && operator.organisations.length > 1 ? (
+        <nav aria-label="Your organisations" className="care-ledger-readable">
+          <p className="text-sm font-bold text-foreground">Publishing for</p>
+          <ul className="m-0 mt-2 flex list-none flex-wrap gap-2 p-0">
+            {operator.organisations.map((organisation) => {
+              const current = organisation.id === operator.organisationId;
+              return (
+                <li key={organisation.id}>
+                  <Link
+                    href={`/transport/availability/provider?organisationId=${encodeURIComponent(organisation.id)}`}
+                    aria-current={current ? "page" : undefined}
+                    className={cn(
+                      "inline-flex min-h-11 items-center rounded-xl border-2 px-4 font-bold",
+                      current
+                        ? "border-primary bg-primary/5 text-foreground"
+                        : "border-border bg-card text-primary underline underline-offset-4",
+                    )}
+                  >
+                    {organisation.name}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      ) : null}
 
       {operator ? (
         <>

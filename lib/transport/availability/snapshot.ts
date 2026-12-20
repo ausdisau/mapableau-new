@@ -9,6 +9,7 @@ import {
   isTfnswCarParkAvailable,
   isTransportAvailabilityEnabled,
 } from "@/lib/config/transport-availability";
+import type { CategoryBudget } from "@/lib/ndis/sdk";
 import { prisma } from "@/lib/prisma";
 import {
   listTfnswCarParks,
@@ -28,10 +29,18 @@ import {
   findNearbyTransportProviders,
   loadTransportPriceLimits,
   readTransportBudget,
+  type NearbyProviders,
+  type TransportPriceLimit,
 } from "./ndis";
-import type { AvailabilityFailure, GeoPoint } from "./types";
-import { findDeclaredVehicles } from "./vehicles";
-import { readVenueParking, type VenueParkingFacts } from "./venue-parking";
+import { unknownFact, type AvailabilityFailure, type GeoPoint } from "./types";
+import { findDeclaredVehicles, type DeclaredVehicleOffer } from "./vehicles";
+import {
+  foldVenueParking,
+  readVenueParking,
+  type VenueParkingFacts,
+} from "./venue-parking";
+
+const UNAVAILABLE_NOTE = "MapAble couldn't read this just now. Try again.";
 
 export type Destination =
   | { kind: "place"; placeId: string }
@@ -59,7 +68,13 @@ export type ParticipantSnapshot = {
   generatedAt: string;
   summary: LedgerSummary;
   rows: AvailabilityLedgerRow[];
-  carParks: { enabled: boolean; failed: boolean; readings: CarParkReading[] };
+  carParks: {
+    enabled: boolean;
+    failed: boolean;
+    /** Some TfNSW facilities couldn't be read, so "none nearby" can't be said. */
+    incomplete: boolean;
+    readings: CarParkReading[];
+  };
   venue: VenueParkingFacts | null;
   vehicleOffers: Array<{ organisationName: string; vehicleCount: number }>;
   priceLimits: Array<{
@@ -81,15 +96,51 @@ export type ParticipantSnapshot = {
 const MAX_HOURS_BACK = 1;
 const MAX_DAYS_AHEAD = 60;
 
-async function safeCarParks(): Promise<{
+/** A slow TfNSW must not hold up the rest of the snapshot. */
+export const CARPARK_DEADLINE_MS = 8_000;
+
+type CarParkLoad = {
   parks: TfnswCarPark[];
   failed: boolean;
-}> {
-  if (!isTfnswCarParkAvailable()) return { parks: [], failed: false };
+  incomplete: boolean;
+};
+
+async function safeCarParks(): Promise<CarParkLoad> {
+  if (!isTfnswCarParkAvailable())
+    return { parks: [], failed: false, incomplete: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return { parks: await listTfnswCarParks(), failed: false };
+    const feed = await Promise.race([
+      listTfnswCarParks(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("TfNSW car park deadline")),
+          CARPARK_DEADLINE_MS,
+        );
+      }),
+    ]);
+    return {
+      parks: feed.parks,
+      failed: false,
+      incomplete: feed.missingFacilities > 0,
+    };
   } catch {
-    return { parks: [], failed: true };
+    return { parks: [], failed: true, incomplete: false };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Each source fails on its own: an error becomes that row's "unknown". */
+async function orFallback<T>(work: Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    console.error(
+      "transport availability source failed",
+      error instanceof Error ? error.message : error,
+    );
+    return fallback;
   }
 }
 
@@ -224,12 +275,35 @@ export async function buildParticipantSnapshot(input: {
     await Promise.all([
       safeCarParks(),
       destination.kind === "place"
-        ? readVenueParking(destination.id, now)
+        ? orFallback(
+            readVenueParking(destination.id, now),
+            foldVenueParking([], now),
+          )
         : Promise.resolve(null),
-      findDeclaredVehicles(input.arriveAt, input.needs),
-      loadTransportPriceLimits(now),
-      findNearbyTransportProviders(destination.point, now),
-      readTransportBudget(input.participantId),
+      orFallback(
+        findDeclaredVehicles(input.arriveAt, input.needs),
+        unknownFact<DeclaredVehicleOffer[]>(
+          "provider_declared",
+          UNAVAILABLE_NOTE,
+        ),
+      ),
+      orFallback(
+        loadTransportPriceLimits(now),
+        unknownFact<TransportPriceLimit[]>(
+          "ndis_pricing_schedule",
+          UNAVAILABLE_NOTE,
+        ),
+      ),
+      orFallback(
+        findNearbyTransportProviders(destination.point, now),
+        unknownFact<NearbyProviders>("ndis_provider_finder", UNAVAILABLE_NOTE),
+      ),
+      orFallback(readTransportBudget(input.participantId), {
+        ...unknownFact<CategoryBudget>("ndia_budget", UNAVAILABLE_NOTE),
+        source: "ndia_budget" as const,
+        consentId: null,
+        synthetic: false,
+      }),
     ]);
   // Readings are taken "now": a live count says nothing about tomorrow.
   const readings = nearestCarParks(carParkFeed.parks, destination.point, now);
@@ -241,6 +315,7 @@ export async function buildParticipantSnapshot(input: {
     carParks: {
       enabled: carParksEnabled,
       failed: carParkFeed.failed,
+      incomplete: carParkFeed.incomplete,
       readings,
     },
     vehicles,
@@ -261,6 +336,7 @@ export async function buildParticipantSnapshot(input: {
     carParks: {
       enabled: carParksEnabled,
       failed: carParkFeed.failed,
+      incomplete: carParkFeed.incomplete,
       readings,
     },
     venue,
