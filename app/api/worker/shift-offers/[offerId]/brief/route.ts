@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireApiSession } from "@/lib/api/auth-handler";
-import { readShiftBriefForWorker } from "@/lib/care/matching/live-commitment";
+import { readShiftBriefForWorker } from "@/lib/care/matching/shift-brief";
 
 /**
  * GET /api/worker/shift-offers/:offerId/brief
