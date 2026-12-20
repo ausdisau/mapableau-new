@@ -6,6 +6,7 @@ MapAble proxies [Transport for NSW Open Data](https://opendata.transport.nsw.gov
 |---------|-----------|----------------|
 | **Live Traffic NSW** | `/v1/live/` | Road hazards, cameras, service status (GeoJSON) |
 | **Trip Planner** | `/v1/tp/` | Stop search, departures, service alerts, stops near a point |
+| **Car Park** | `/v1/carpark` | Commuter car park occupancy for the [parking and transport availability](modules/transport-availability.md) tool (`TFNSW_CARPARK_ENABLED`, default off) |
 
 ## Setup
 
@@ -52,6 +53,10 @@ Trip Planner responses are passed through as JSON from TfNSW (`rapidJSON` where 
 ## Route estimate enrichment
 
 When `TFNSW_ENRICH_ROUTE_ESTIMATES=true`, `POST /api/transport/routing/estimate` may include a `trafficAdvisory` object with nearby **open incidents** along the corridor. This is advisory only and does not change ETAs from OSRM/GraphHopper/etc.
+
+## Car Park API
+
+`lib/tfnsw/carpark-service.ts` reads `/v1/carpark/full-list`, falling back to `/v1/carpark` plus bounded per-facility reads. It parses string numbers, reads `MessageDate` as Sydney time, and computes free general spaces as `spots − occupancy.total`. TfNSW's `spots` excludes accessible and motorcycle bays, so MapAble never infers accessible-bay availability from it. See [transport-availability.md](modules/transport-availability.md).
 
 ## Governance
 
