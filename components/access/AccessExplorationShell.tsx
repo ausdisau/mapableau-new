@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AccessEvidenceSummaryPanel } from "@/components/access/AccessEvidenceSummaryPanel";
 import { AccessMobilityPreferences } from "@/components/access/AccessMobilityPreferences";
+import { AccessParkingLink } from "@/components/access/AccessParkingLink";
 import { AccessSourceLegend } from "@/components/access/AccessSourceLegend";
 import {
   GccsaRegionSelector,
@@ -247,6 +248,9 @@ export function AccessExplorationShell({
           requirements, transparent evidence and a map/list experience built from
           the same results. Unknown evidence is never treated as inaccessible.
         </p>
+        <div className="mt-4">
+          <AccessParkingLink />
+        </div>
       </header>
 
       <GccsaRegionSelector

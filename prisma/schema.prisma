@@ -120,6 +120,7 @@ model User {
   accessPlacesCreated       AccessPlace[]          @relation("AccessPlaceCreatedBy")
   accessPlaceClaims         AccessPlaceClaim[]     @relation("AccessPlaceClaimUser")
   accessPlaceReports        AccessPlaceReport[]    @relation("AccessPlaceReportReporter")
+  accessParkingCommunityReports AccessParkingCommunityReport[]
   accessPlaceReviews        AccessPlaceReview[]    @relation("AccessPlaceReviewAuthor")
   accessImportsCreated      AccessImportJob[]      @relation("AccessImportCreatedBy")
   accessAccreditationAssessments AccessAccreditationAssessment[] @relation("AccessAccreditationAssessor")
@@ -7827,6 +7828,27 @@ model AccessPlaceClaim {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
   @@map("access_place_claims")
+}
+
+
+enum AccessParkingCommunityState {
+  reported_available
+  reported_full
+}
+
+model AccessParkingCommunityReport {
+  siteId     String                      @map("site_id")
+  reporterId String                      @map("reporter_id")
+  reporter   User                        @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  state      AccessParkingCommunityState
+  observedAt DateTime                    @map("observed_at")
+  expiresAt  DateTime                    @map("expires_at")
+
+  @@id([siteId, reporterId])
+  @@index([siteId, observedAt(sort: Desc)], map: "access_parking_reports_site_observed_idx")
+  @@index([reporterId, expiresAt], map: "access_parking_reports_reporter_expiry_idx")
+  @@index([expiresAt], map: "access_parking_reports_expiry_idx")
+  @@map("access_parking_community_reports")
 }
 
 model AccessPlaceReport {

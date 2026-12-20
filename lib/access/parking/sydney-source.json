@@ -1,0 +1,21 @@
+{
+  "label": "City of Sydney mobility parking inventory",
+  "publisher": "City of Sydney",
+  "attribution": "Copyright City of Sydney. Licensed CC BY 4.0. Normalised for MapAble Parking.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "portal": "https://www.cityofsydney.nsw.gov.au/lists-maps-inventories/mobility-parking",
+  "map": "https://cityofsydney.maps.arcgis.com/apps/instant/basic/index.html?appid=277e614c63f041799fde8d57013c1e46",
+  "item": "https://cityofsydney.maps.arcgis.com/sharing/rest/content/items/2671fdce3f354b3e8f02236ca12271cb?f=json",
+  "layer": "https://services1.arcgis.com/cNVyNtjGVZybOQWZ/arcgis/rest/services/Mobility_parking/FeatureServer/1",
+  "retrievedAt": "2026-12-20T02:42:30.333Z",
+  "layerDataLastEditAt": "2026-03-24T23:14:49.129Z",
+  "itemMetadataModifiedAt": "2026-11-25T02:09:18.000Z",
+  "sourceFeatureCount": 365,
+  "mappedSpaces": 485,
+  "unknownSpaceCounts": 0,
+  "earliestAuditDate": "2017-06-01",
+  "latestAuditDate": "2026-02-12",
+  "unknownAuditDates": 0,
+  "live": false,
+  "snapshotSha256": "6910db833cab5f146997359e8f6075ffd64327547e716c3b3f25fecce501adf5"
+}

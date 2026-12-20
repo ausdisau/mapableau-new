@@ -1,0 +1,716 @@
+[
+  {
+    "id": "adelaide",
+    "name": "Adelaide",
+    "asgsSUA2021": "4001",
+    "jurisdiction": "SA",
+    "capital": true
+  },
+  {
+    "id": "brisbane",
+    "name": "Brisbane",
+    "asgsSUA2021": "3002",
+    "jurisdiction": "QLD",
+    "capital": true
+  },
+  {
+    "id": "canberra",
+    "name": "Canberra – Queanbeyan",
+    "asgsSUA2021": "8001",
+    "jurisdiction": "ACT",
+    "capital": true
+  },
+  {
+    "id": "darwin",
+    "name": "Darwin",
+    "asgsSUA2021": "7002",
+    "jurisdiction": "NT",
+    "capital": true
+  },
+  {
+    "id": "hobart",
+    "name": "Hobart",
+    "asgsSUA2021": "6003",
+    "jurisdiction": "TAS",
+    "capital": true
+  },
+  {
+    "id": "melbourne",
+    "name": "Melbourne",
+    "asgsSUA2021": "2011",
+    "jurisdiction": "VIC",
+    "capital": true
+  },
+  {
+    "id": "perth",
+    "name": "Perth",
+    "asgsSUA2021": "5009",
+    "jurisdiction": "WA",
+    "capital": true
+  },
+  {
+    "id": "sydney",
+    "name": "Sydney",
+    "asgsSUA2021": "1031",
+    "jurisdiction": "NSW",
+    "capital": true
+  },
+  {
+    "id": "airlie-beach-cannonvale",
+    "name": "Airlie Beach – Cannonvale",
+    "asgsSUA2021": "3001",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "albany",
+    "name": "Albany",
+    "asgsSUA2021": "5001",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "albury-wodonga",
+    "name": "Albury – Wodonga",
+    "asgsSUA2021": "1001",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "alice-springs",
+    "name": "Alice Springs",
+    "asgsSUA2021": "7001",
+    "jurisdiction": "NT",
+    "capital": false
+  },
+  {
+    "id": "armidale",
+    "name": "Armidale",
+    "asgsSUA2021": "1002",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "bacchus-marsh",
+    "name": "Bacchus Marsh",
+    "asgsSUA2021": "2001",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "bairnsdale",
+    "name": "Bairnsdale",
+    "asgsSUA2021": "2002",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "ballarat",
+    "name": "Ballarat",
+    "asgsSUA2021": "2003",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "ballina",
+    "name": "Ballina",
+    "asgsSUA2021": "1003",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "batemans-bay",
+    "name": "Batemans Bay",
+    "asgsSUA2021": "1004",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "bathurst",
+    "name": "Bathurst",
+    "asgsSUA2021": "1005",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "bendigo",
+    "name": "Bendigo",
+    "asgsSUA2021": "2004",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "bowral-mittagong",
+    "name": "Bowral – Mittagong",
+    "asgsSUA2021": "1006",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "broken-hill",
+    "name": "Broken Hill",
+    "asgsSUA2021": "1007",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "broome",
+    "name": "Broome",
+    "asgsSUA2021": "5002",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "bunbury",
+    "name": "Bunbury",
+    "asgsSUA2021": "5003",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "bundaberg",
+    "name": "Bundaberg",
+    "asgsSUA2021": "3003",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "burnie-somerset",
+    "name": "Burnie – Somerset",
+    "asgsSUA2021": "6001",
+    "jurisdiction": "TAS",
+    "capital": false
+  },
+  {
+    "id": "busselton",
+    "name": "Busselton",
+    "asgsSUA2021": "5004",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "byron-bay",
+    "name": "Byron Bay",
+    "asgsSUA2021": "1008",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "cairns",
+    "name": "Cairns",
+    "asgsSUA2021": "3004",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "camden-haven",
+    "name": "Camden Haven",
+    "asgsSUA2021": "1009",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "castlemaine",
+    "name": "Castlemaine",
+    "asgsSUA2021": "2005",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "central-coast",
+    "name": "Central Coast",
+    "asgsSUA2021": "1010",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "coffs-harbour",
+    "name": "Coffs Harbour",
+    "asgsSUA2021": "1011",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "colac",
+    "name": "Colac",
+    "asgsSUA2021": "2006",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "devonport",
+    "name": "Devonport",
+    "asgsSUA2021": "6002",
+    "jurisdiction": "TAS",
+    "capital": false
+  },
+  {
+    "id": "dubbo",
+    "name": "Dubbo",
+    "asgsSUA2021": "1012",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "echuca-moama",
+    "name": "Echuca – Moama",
+    "asgsSUA2021": "2007",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "emerald",
+    "name": "Emerald",
+    "asgsSUA2021": "3005",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "esperance",
+    "name": "Esperance",
+    "asgsSUA2021": "5005",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "forster-tuncurry",
+    "name": "Forster – Tuncurry",
+    "asgsSUA2021": "1013",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "geelong",
+    "name": "Geelong",
+    "asgsSUA2021": "2008",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "geraldton",
+    "name": "Geraldton",
+    "asgsSUA2021": "5006",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "gisborne",
+    "name": "Gisborne",
+    "asgsSUA2021": "2009",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "gladstone",
+    "name": "Gladstone",
+    "asgsSUA2021": "3006",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "gold-coast-tweed-heads",
+    "name": "Gold Coast – Tweed Heads",
+    "asgsSUA2021": "3007",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "goulburn",
+    "name": "Goulburn",
+    "asgsSUA2021": "1014",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "grafton",
+    "name": "Grafton",
+    "asgsSUA2021": "1015",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "griffith",
+    "name": "Griffith",
+    "asgsSUA2021": "1016",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "gympie",
+    "name": "Gympie",
+    "asgsSUA2021": "3008",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "hervey-bay",
+    "name": "Hervey Bay",
+    "asgsSUA2021": "3009",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "horsham",
+    "name": "Horsham",
+    "asgsSUA2021": "2010",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "kalgoorlie-boulder",
+    "name": "Kalgoorlie – Boulder",
+    "asgsSUA2021": "5007",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "karratha",
+    "name": "Karratha",
+    "asgsSUA2021": "5008",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "kempsey",
+    "name": "Kempsey",
+    "asgsSUA2021": "1017",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "kingaroy",
+    "name": "Kingaroy",
+    "asgsSUA2021": "3010",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "launceston",
+    "name": "Launceston",
+    "asgsSUA2021": "6004",
+    "jurisdiction": "TAS",
+    "capital": false
+  },
+  {
+    "id": "lismore",
+    "name": "Lismore",
+    "asgsSUA2021": "1018",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "lithgow",
+    "name": "Lithgow",
+    "asgsSUA2021": "1019",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "mackay",
+    "name": "Mackay",
+    "asgsSUA2021": "3011",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "maryborough",
+    "name": "Maryborough",
+    "asgsSUA2021": "3012",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "medowie",
+    "name": "Medowie",
+    "asgsSUA2021": "1020",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "mildura-buronga",
+    "name": "Mildura – Buronga",
+    "asgsSUA2021": "2012",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "moe-newborough",
+    "name": "Moe – Newborough",
+    "asgsSUA2021": "2013",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "morisset-cooranbong",
+    "name": "Morisset – Cooranbong",
+    "asgsSUA2021": "1021",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "mount-gambier",
+    "name": "Mount Gambier",
+    "asgsSUA2021": "4002",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "mount-isa",
+    "name": "Mount Isa",
+    "asgsSUA2021": "3013",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "mudgee",
+    "name": "Mudgee",
+    "asgsSUA2021": "1022",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "murray-bridge",
+    "name": "Murray Bridge",
+    "asgsSUA2021": "4003",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "muswellbrook",
+    "name": "Muswellbrook",
+    "asgsSUA2021": "1023",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "nelson-bay",
+    "name": "Nelson Bay",
+    "asgsSUA2021": "1024",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "newcastle-maitland",
+    "name": "Newcastle – Maitland",
+    "asgsSUA2021": "1025",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "nowra-bomaderry",
+    "name": "Nowra – Bomaderry",
+    "asgsSUA2021": "1026",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "orange",
+    "name": "Orange",
+    "asgsSUA2021": "1027",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "port-augusta",
+    "name": "Port Augusta",
+    "asgsSUA2021": "4004",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "port-hedland",
+    "name": "Port Hedland",
+    "asgsSUA2021": "5010",
+    "jurisdiction": "WA",
+    "capital": false
+  },
+  {
+    "id": "port-lincoln",
+    "name": "Port Lincoln",
+    "asgsSUA2021": "4005",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "port-macquarie",
+    "name": "Port Macquarie",
+    "asgsSUA2021": "1028",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "port-pirie",
+    "name": "Port Pirie",
+    "asgsSUA2021": "4006",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "portland",
+    "name": "Portland",
+    "asgsSUA2021": "2014",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "rockhampton",
+    "name": "Rockhampton",
+    "asgsSUA2021": "3014",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "sale",
+    "name": "Sale",
+    "asgsSUA2021": "2015",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "shepparton-mooroopna",
+    "name": "Shepparton – Mooroopna",
+    "asgsSUA2021": "2016",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "singleton",
+    "name": "Singleton",
+    "asgsSUA2021": "1029",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "st-georges-basin-sanctuary-point",
+    "name": "St Georges Basin – Sanctuary Point",
+    "asgsSUA2021": "1030",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "sunshine-coast",
+    "name": "Sunshine Coast",
+    "asgsSUA2021": "3015",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "swan-hill",
+    "name": "Swan Hill",
+    "asgsSUA2021": "2017",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "tamworth",
+    "name": "Tamworth",
+    "asgsSUA2021": "1032",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "taree",
+    "name": "Taree",
+    "asgsSUA2021": "1033",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "toowoomba",
+    "name": "Toowoomba",
+    "asgsSUA2021": "3016",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "townsville",
+    "name": "Townsville",
+    "asgsSUA2021": "3017",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "traralgon-morwell",
+    "name": "Traralgon – Morwell",
+    "asgsSUA2021": "2018",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "ulladulla",
+    "name": "Ulladulla",
+    "asgsSUA2021": "1034",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "ulverstone",
+    "name": "Ulverstone",
+    "asgsSUA2021": "6005",
+    "jurisdiction": "TAS",
+    "capital": false
+  },
+  {
+    "id": "victor-harbor-goolwa",
+    "name": "Victor Harbor – Goolwa",
+    "asgsSUA2021": "4007",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "wagga-wagga",
+    "name": "Wagga Wagga",
+    "asgsSUA2021": "1035",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "wangaratta",
+    "name": "Wangaratta",
+    "asgsSUA2021": "2019",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "warragul-drouin",
+    "name": "Warragul – Drouin",
+    "asgsSUA2021": "2020",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "warrnambool",
+    "name": "Warrnambool",
+    "asgsSUA2021": "2021",
+    "jurisdiction": "VIC",
+    "capital": false
+  },
+  {
+    "id": "warwick",
+    "name": "Warwick",
+    "asgsSUA2021": "3018",
+    "jurisdiction": "QLD",
+    "capital": false
+  },
+  {
+    "id": "whyalla",
+    "name": "Whyalla",
+    "asgsSUA2021": "4008",
+    "jurisdiction": "SA",
+    "capital": false
+  },
+  {
+    "id": "wollongong",
+    "name": "Wollongong",
+    "asgsSUA2021": "1036",
+    "jurisdiction": "NSW",
+    "capital": false
+  },
+  {
+    "id": "yeppoon",
+    "name": "Yeppoon",
+    "asgsSUA2021": "3019",
+    "jurisdiction": "QLD",
+    "capital": false
+  }
+]
