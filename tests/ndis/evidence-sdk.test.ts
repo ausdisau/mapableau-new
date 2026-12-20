@@ -28,7 +28,16 @@ const fixtures = {
 };
 
 describe("NDIA ports", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  // Freshness is measured against the clock, so pin it: the fixtures are dated
+  // 18 December 2026 and budget evidence goes stale after one day.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("answers unknown and sends nothing while NDIA access is not granted", async () => {
     const fetchSpy = vi.fn();
