@@ -40,6 +40,10 @@ const projects: Project[] = [
     testMatch: /access-experience-v2\.spec\.ts/,
   },
   {
+    name: "community-infrastructure",
+    testMatch: /community-infrastructure\.spec\.ts/,
+  },
+  {
     name: "unified-shell",
     testMatch: /unified-shell\.spec\.ts/,
     dependencies: skipAuth ? undefined : ["setup"],

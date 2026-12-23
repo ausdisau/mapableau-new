@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "abs-asgs3-lga2021",
+  "serviceUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer",
+  "layerUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer/0",
+  "serviceItemId": "6f2bc992ddaa484c9a2c845430642bba",
+  "geographyType": "LGA",
+  "geographyVintage": 2021,
+  "geographyPurpose": "statistical",
+  "sourceSpatialReference": 3857,
+  "requestedOutputSpatialReference": 4326,
+  "queryUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer/0/query?f=geojson&geometry=150.675%2C-33.835%2C151.025%2C-33.735&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=objectid%2Clga_code_2021%2Clga_name_2021%2Cstate_code_2021%2Cstate_name_2021%2Casgs_loci_uri_2021&returnGeometry=true&outSR=4326&orderByFields=lga_code_2021&resultRecordCount=100",
+  "queryParameters": {
+    "f": "geojson",
+    "geometry": "150.675,-33.835,151.025,-33.735",
+    "geometryType": "esriGeometryEnvelope",
+    "inSR": "4326",
+    "spatialRel": "esriSpatialRelIntersects",
+    "outFields": "objectid,lga_code_2021,lga_name_2021,state_code_2021,state_name_2021,asgs_loci_uri_2021",
+    "returnGeometry": "true",
+    "outSR": "4326",
+    "orderByFields": "lga_code_2021",
+    "resultRecordCount": "100"
+  },
+  "inputEnvelopeWgs84": [
+    150.675,
+    -33.835,
+    151.025,
+    -33.735
+  ],
+  "retrievedAt": "2026-11-29T03:17:01.705475+00:00",
+  "httpStatus": 200,
+  "contentType": "application/geo+json; charset=UTF-8",
+  "byteLength": 687415,
+  "sha256": "b196d698cf3e15f0ba4b523b2901db3993a275df920710e8aa5e84dde9c520f2",
+  "featureCount": 6,
+  "sourceCountCheckUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer/0/query?f=json&geometry=150.675%2C-33.835%2C151.025%2C-33.735&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&returnGeometry=true&outSR=4326&returnCountOnly=true",
+  "sourceCountCheck": {
+    "count": 6
+  },
+  "sourceCopyrightText": "Unless otherwise noted, content is licensed under a Creative Commons Attribution4.0 International (CC BY 4.0)",
+  "licence": "CC-BY-4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Australian Bureau of Statistics, Australian Statistical Geography Standard (ASGS) Edition 3, Local Government Areas 2021.",
+  "licenceEvidenceUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer",
+  "sourceMetadataReceipts": [
+    {
+      "file": "abs-lga-2021-service.json",
+      "requestUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer?f=pjson",
+      "retrievedAt": "2026-11-29T03:17:06.576194+00:00",
+      "httpStatus": 200,
+      "contentType": "text/plain; charset=UTF-8",
+      "byteLength": 8356,
+      "sha256": "69c1679b98824403ad476d54fa51fcf63a8fbf7dc27e5e7424db1add8a1726ad"
+    },
+    {
+      "file": "abs-lga-2021-layer.json",
+      "requestUrl": "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/LGA/MapServer/0?f=pjson",
+      "retrievedAt": "2026-11-29T03:17:09.248151+00:00",
+      "httpStatus": 200,
+      "contentType": "text/plain; charset=UTF-8",
+      "byteLength": 7261,
+      "sha256": "af572dcafc7b86f936fcdfdce2369e7c27fed9f487f6d8a361f1c928514adcde"
+    }
+  ],
+  "identities": [
+    {
+      "objectid": 10,
+      "lga_code_2021": "10750",
+      "lga_name_2021": "Blacktown",
+      "state_code_2021": "1",
+      "state_name_2021": "New South Wales",
+      "asgs_loci_uri_2021": "http://linked.data.gov.au/dataset/asgsed3/LGA2021/10750"
+    },
+    {
+      "objectid": 36,
+      "lga_code_2021": "12380",
+      "lga_name_2021": "Cumberland",
+      "state_code_2021": "1",
+      "state_name_2021": "New South Wales",
+      "asgs_loci_uri_2021": "http://linked.data.gov.au/dataset/asgsed3/LGA2021/12380"
+    },
+    {
+      "objectid": 41,
+      "lga_code_2021": "12850",
+      "lga_name_2021": "Fairfield",
+      "state_code_2021": "1",
+      "state_name_2021": "New South Wales",
+      "asgs_loci_uri_2021": "http://linked.data.gov.au/dataset/asgsed3/LGA2021/12850"
+    },
+    {
+      "objectid": 91,
+      "lga_code_2021": "16260",
+      "lga_name_2021": "Parramatta",
+      "state_code_2021": "1",
+      "state_name_2021": "New South Wales",
+      "asgs_loci_uri_2021": "http://linked.data.gov.au/dataset/asgsed3/LGA2021/16260"
+    },
+    {
+      "objectid": 92,
+      "lga_code_2021": "16350",
+      "lga_name_2021": "Penrith",
+      "state_code_2021": "1",
+      "state_name_2021": "New South Wales",
+      "asgs_loci_uri_2021": "http://linked.data.gov.au/dataset/asgsed3/LGA2021/16350"
+    },
+    {
+      "objectid": 110,
+      "lga_code_2021": "17420",
+      "lga_name_2021": "The Hills Shire",
+      "state_code_2021": "1",
+      "state_name_2021": "New South Wales",
+      "asgs_loci_uri_2021": "http://linked.data.gov.au/dataset/asgsed3/LGA2021/17420"
+    }
+  ],
+  "transformations": [
+    "ArcGIS server output spatial reference EPSG:4326 from service EPSG:3857",
+    "Selected source attributes; complete intersecting polygons; no client clipping or simplification"
+  ],
+  "scope": "Complete ABS LGA 2021 polygons intersecting the combined study-window envelope. Statistical geography only: not current council jurisdiction, legal boundaries, asset ownership, facility accessibility or a current-versus-2021 crosswalk. No statistical observations are imported.",
+  "historicalIdentifierNotice": "Source ASGS_LOCI_URI_2021 values are retained verbatim in the raw extract; the associated linked-data demonstrator API was decommissioned in June 2025 and is not used as a product navigation link.",
+  "sourceMeaningUrl": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/non-abs-structures/local-government-areas",
+  "sourceWebServicesDocumentationUrl": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/data-services-and-apis"
+}
