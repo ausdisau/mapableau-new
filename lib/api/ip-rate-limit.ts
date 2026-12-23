@@ -1,3 +1,5 @@
+import { resolveClientIp } from "@/lib/edge/cloudflare-headers";
+
 /**
  * Process-local IP rate limit. NOT production-safe for multi-instance
  * deployments — each instance has its own Map. Do not cite this as
@@ -8,11 +10,7 @@
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 
 export function getClientIp(request: Request): string {
-  return (
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    request.headers.get("x-real-ip") ??
-    "anonymous"
-  );
+  return resolveClientIp(request.headers, process.env) ?? "anonymous";
 }
 
 /** @returns true when the request is allowed; false when limited. */

@@ -26,6 +26,12 @@ Required env vars remain the same:
 - `NEXTAUTH_URL`
 - `NEXT_PUBLIC_APP_URL`
 
+## Cloudflare edge coexistence (preferred before full fallback)
+
+Keep Vercel as the Next.js origin and run Worker `mapable` as an edge proxy.
+See [cloudflare-vercel-interop.md](./cloudflare-vercel-interop.md). Use a full
+Cloudflare Pages / OpenNext cutover only if Vercel remains unavailable.
+
 ## Cloudflare Pages path
 
 1. Keep DNS for `mapable.com.au` on Cloudflare if possible.

@@ -1,0 +1,20 @@
+{
+  "name": "@mapable/edge-worker-mapable",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cloudflare edge Worker that coexists with the Vercel Next.js origin",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "cf-typegen": "wrangler types"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "wrangler": "4.45.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

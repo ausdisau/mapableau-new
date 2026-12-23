@@ -1,0 +1,11 @@
+# Root Wrangler entry for Worker `mapable` when Workers Builds root directory
+# is still the repository root. Prefer pointing Builds at `workers/mapable`
+# (see docs/operations/cloudflare-vercel-interop.md) and keeping this file
+# only as a compatibility shim.
+name = "mapable"
+main = "workers/mapable/src/index.ts"
+compatibility_date = "2025-11-01"
+keep_vars = true
+
+[observability]
+enabled = true
