@@ -7,6 +7,7 @@ test.describe("admin journeys", () => {
     "/dashboard",
     "/dashboard/accessibility",
     "/dashboard/admin/growth",
+    "/dashboard/admin/agents",
   ] as const) {
     test(`shell ${route}`, async ({ page }) => {
       await assertAuthShell(page, route);

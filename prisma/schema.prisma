@@ -16909,3 +16909,186 @@ model GrowthLearningPrecedent {
   @@index([brandId])
   @@map("growth_learning_precedents")
 }
+
+// ---------------------------------------------------------------------------
+// AD Agent Runtime v0.1 — Evolution / Growth harness (no participant FKs)
+// ---------------------------------------------------------------------------
+
+enum RuntimeAgentKind {
+  growth_analytics
+  content
+  evolution_seo
+}
+
+enum RuntimeLifecycleState {
+  dormant
+  activating
+  running
+  waiting
+  paused
+  failed
+  cancelled
+}
+
+enum RuntimeJobStatus {
+  pending
+  leased
+  running
+  succeeded
+  failed
+  cancelled
+}
+
+enum RuntimeScheduleRequestStatus {
+  pending
+  approved
+  rejected
+}
+
+model RuntimeAgent {
+  id                   String                @id @default(cuid())
+  key                  String                @unique
+  kind                 RuntimeAgentKind
+  displayName          String                @map("display_name")
+  lifecycle            RuntimeLifecycleState @default(dormant)
+  maxActivationsPerDay Int                   @default(24) @map("max_activations_per_day")
+  tokenBudget          Int                   @default(20000) @map("token_budget")
+  limitsJson           Json?                 @map("limits_json")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  objectives RuntimeObjective[]
+  jobs       RuntimeJob[]
+  memories   RuntimeAgentMemory[]
+  reflections RuntimeReflection[]
+
+  @@map("runtime_agents")
+}
+
+model RuntimeObjective {
+  id        String   @id @default(cuid())
+  agentId   String   @map("agent_id")
+  agent     RuntimeAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  title     String
+  statement String
+  protected Boolean  @default(true)
+  approved  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([agentId])
+  @@map("runtime_objectives")
+}
+
+model RuntimeAgentMemory {
+  id        String   @id @default(cuid())
+  agentId   String   @map("agent_id")
+  agent     RuntimeAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  key       String
+  value     String
+  untrusted Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([agentId, key])
+  @@map("runtime_agent_memories")
+}
+
+model RuntimeReflection {
+  id        String   @id @default(cuid())
+  agentId   String   @map("agent_id")
+  agent     RuntimeAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  jobId     String?  @map("job_id")
+  content   String
+  untrusted Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([agentId])
+  @@map("runtime_reflections")
+}
+
+model RuntimeJob {
+  id               String          @id @default(cuid())
+  agentId          String?         @map("agent_id")
+  agent            RuntimeAgent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  agentKey         String          @map("agent_key")
+  jobType          String          @map("job_type")
+  status           RuntimeJobStatus @default(pending)
+  payloadJson      Json            @default("{}") @map("payload_json")
+  idempotencyKey   String          @unique @map("idempotency_key")
+  notBefore        DateTime        @map("not_before") @db.Timestamptz(6)
+  parentJobId      String?         @map("parent_job_id")
+  delegationDepth  Int             @default(0) @map("delegation_depth")
+  delegationPath   String[]        @default([]) @map("delegation_path")
+  errorMessage     String?         @map("error_message")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  lease RuntimeLease?
+
+  @@index([status, notBefore])
+  @@index([agentKey])
+  @@map("runtime_jobs")
+}
+
+model RuntimeLease {
+  id          String   @id @default(cuid())
+  jobId       String   @unique @map("job_id")
+  job         RuntimeJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  owner       String
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  heartbeatAt DateTime @map("heartbeat_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("runtime_leases")
+}
+
+model RuntimeScheduleRequest {
+  id               String                       @id @default(cuid())
+  agentKey         String                       @map("agent_key")
+  requestedAt      DateTime                     @default(now()) @map("requested_at") @db.Timestamptz(6)
+  runAt            DateTime                     @map("run_at") @db.Timestamptz(6)
+  reason           String
+  status           RuntimeScheduleRequestStatus @default(pending)
+  approvedByUserId String?                      @map("approved_by_user_id")
+  jobType          String                       @map("job_type")
+  payloadJson      Json                         @default("{}") @map("payload_json")
+  createdAt        DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, runAt])
+  @@map("runtime_schedule_requests")
+}
+
+model RuntimeAuditEvent {
+  id         String   @id @default(cuid())
+  action     String
+  actor      String
+  agentKey   String?  @map("agent_key")
+  jobId      String?  @map("job_id")
+  detailJson Json?    @map("detail_json")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([action, createdAt])
+  @@map("runtime_audit_events")
+}
+
+model RuntimeBudgetLedger {
+  id        String   @id @default(cuid())
+  agentKey  String?  @map("agent_key")
+  tokens    Int
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([agentKey, createdAt])
+  @@map("runtime_budget_ledger")
+}
+
+model RuntimeOutboxEvent {
+  id          String    @id @default(cuid())
+  eventType   String    @map("event_type")
+  payloadJson Json      @map("payload_json")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([publishedAt, createdAt])
+  @@map("runtime_outbox_events")
+}
