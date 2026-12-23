@@ -15,6 +15,7 @@ export default function EmploymentPage() {
   return (
     <>
       <PublicModulePage
+        roadmapModule="employment"
         eyebrow="MapAble Employment"
         title="Inclusive employment pathways where disclosure stays in your control."
         description="See the tasks a role involves, explore ways to show your skills, and find employment support. You choose what to share when you apply."
