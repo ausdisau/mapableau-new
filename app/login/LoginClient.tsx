@@ -4,7 +4,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { AuthAlert } from "@/components/auth/AuthAlert";
 import { AuthFormCard, AuthOAuthDivider } from "@/components/auth/AuthFormCard";
@@ -14,7 +14,18 @@ import {
   formInputClass,
 } from "@/components/forms/AccessibleFormField";
 import { Button } from "@/components/ui/button";
-import { normalizeAuthEmail, redirectAfterAuth, safeAuthCallbackPath } from "@/lib/auth/auth-flow";
+import {
+  accessIntentCompletionPath,
+  loginAccessIntentLabel,
+  LOGIN_ACCESS_INTENTS,
+  parseLoginAccessIntent,
+  type LoginAccessIntent,
+} from "@/lib/auth/access-intent";
+import {
+  normalizeAuthEmail,
+  redirectAfterAuth,
+  safeAuthCallbackPath,
+} from "@/lib/auth/auth-flow";
 import type { OAuthProviderFlags } from "@/lib/auth/oauth-providers";
 import { clientAgentLog } from "@/lib/debug/client-agent-log";
 
@@ -39,13 +50,17 @@ export default function LoginClient({
   oauthProviders: OAuthProviderFlags;
 }) {
   const searchParams = useSearchParams();
-  const callbackUrl = safeAuthCallbackPath(
+  const requestedCallback = safeAuthCallbackPath(
     searchParams.get("callbackUrl"),
     "/dashboard",
   );
+  const intentFromQuery = parseLoginAccessIntent(searchParams.get("intent"));
   const resetSuccess = searchParams.get("reset") === "success";
   const oauthError = oauthErrorMessage(searchParams.get("error"));
 
+  const [accessIntent, setAccessIntent] = useState<LoginAccessIntent>(
+    intentFromQuery ?? "participant",
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
@@ -57,6 +72,51 @@ export default function LoginClient({
   const [isLoading, setIsLoading] = useState(false);
   const isTwoFactorStep = Boolean(twoFactorToken);
   const isPasskeyMode = authMode === "passkey";
+
+  const completionPath = useMemo(
+    () => accessIntentCompletionPath(accessIntent, requestedCallback),
+    [accessIntent, requestedCallback],
+  );
+
+  async function finishSignedInSession() {
+    const params = new URLSearchParams({ intent: accessIntent });
+    if (requestedCallback) params.set("callbackUrl", requestedCallback);
+    const response = await fetch(
+      `/api/auth/access-intent?${params.toString()}`,
+      { cache: "no-store" },
+    );
+    const data = (await response.json()) as {
+      allowed?: boolean;
+      redirectTo?: string;
+      error?: string | null;
+    };
+
+    if (!response.ok) {
+      setError(data.error || "Could not verify access for this role.");
+      setTwoFactorToken("");
+      setTwoFactorCode("");
+      setTwoFactorPhoneHint("");
+      setIsLoading(false);
+      return;
+    }
+
+    if (data.allowed && data.redirectTo) {
+      setIsLoading(false);
+      redirectAfterAuth(data.redirectTo);
+      return;
+    }
+
+    // Keep the session; clear 2FA UI so the role selector is usable again.
+    setError(
+      data.error ||
+        "Your account cannot open that dashboard. Choose a different role.",
+    );
+    setTwoFactorToken("");
+    setTwoFactorCode("");
+    setTwoFactorPhoneHint("");
+    setAccessIntent("participant");
+    setIsLoading(false);
+  }
 
   async function handlePasskeyLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -108,7 +168,7 @@ export default function LoginClient({
       const result = await signIn("credentials", {
         passkeyToken: verifyData.signInToken,
         redirect: false,
-        callbackUrl,
+        callbackUrl: completionPath,
       });
 
       if (result?.error) {
@@ -117,7 +177,7 @@ export default function LoginClient({
         return;
       }
 
-      redirectAfterAuth(callbackUrl);
+      await finishSignedInSession();
     } catch {
       setError("Passkey sign-in was cancelled or failed.");
       setIsLoading(false);
@@ -127,7 +187,7 @@ export default function LoginClient({
   return (
     <AuthFormCard
       title="Welcome back"
-      description="Sign in to your dashboard, bookings, and messages."
+      description="Choose Participant or Provider, then sign in to the matching dashboard."
       footer={
         <>
           Don&apos;t have an account?{" "}
@@ -140,10 +200,36 @@ export default function LoginClient({
         </>
       }
     >
+      <AccessibleFormField
+        id="login-access-intent"
+        label="Sign in as"
+        hint="Opens only the dashboard your account is allowed to use."
+        required
+      >
+        <select
+          id="login-access-intent"
+          name="accessIntent"
+          value={accessIntent}
+          onChange={(e) => {
+            const next = parseLoginAccessIntent(e.target.value);
+            if (next) setAccessIntent(next);
+          }}
+          disabled={isLoading || isTwoFactorStep}
+          className={formInputClass}
+          required
+        >
+          {LOGIN_ACCESS_INTENTS.map((intent) => (
+            <option key={intent} value={intent}>
+              {loginAccessIntentLabel(intent)}
+            </option>
+          ))}
+        </select>
+      </AccessibleFormField>
+
       <div className="flex flex-col gap-4">
         <OAuthSignInButtons
           providers={oauthProviders}
-          callbackUrl={callbackUrl}
+          callbackUrl={completionPath}
           disabled={isLoading}
           labelMode="login"
         />
@@ -231,7 +317,7 @@ export default function LoginClient({
                 const result = await signIn("credentials", {
                   twoFactorToken: verifyData.twoFactorToken,
                   redirect: false,
-                  callbackUrl,
+                  callbackUrl: completionPath,
                 });
 
                 if (result?.error) {
@@ -240,7 +326,7 @@ export default function LoginClient({
                   return;
                 }
 
-                redirectAfterAuth(callbackUrl);
+                await finishSignedInSession();
                 return;
               }
 
@@ -289,7 +375,7 @@ export default function LoginClient({
                 email: normalizeAuthEmail(email),
                 password: password.trim(),
                 redirect: false,
-                callbackUrl,
+                callbackUrl: completionPath,
               });
 
               clientAgentLog(
@@ -300,7 +386,8 @@ export default function LoginClient({
                   ok: result?.ok ?? null,
                   error: result?.error ?? null,
                   status: result?.status ?? null,
-                  callbackUrl,
+                  callbackUrl: completionPath,
+                  accessIntent,
                 },
               );
 
@@ -311,8 +398,7 @@ export default function LoginClient({
               }
 
               if (result?.ok === true) {
-                setIsLoading(false);
-                redirectAfterAuth(callbackUrl);
+                await finishSignedInSession();
                 return;
               }
 

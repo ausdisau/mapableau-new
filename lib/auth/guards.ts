@@ -37,11 +37,27 @@ export async function requireAdminOpsAccess(): Promise<CurrentUser> {
   return user;
 }
 
+function rolesForPermissionCheck(user: CurrentUser): UserRole[] {
+  return user.roles.length > 0
+    ? user.roles
+    : ([user.primaryRole] as UserRole[]);
+}
+
+/** True when primaryRole or any assigned role grants the permission. */
+export function userHasPermission(
+  user: CurrentUser,
+  permission: Permission,
+): boolean {
+  return rolesForPermissionCheck(user).some((role) =>
+    hasPermission(role, permission),
+  );
+}
+
 export async function requireAdminScope(
   permission: Permission
 ): Promise<CurrentUser> {
   const user = await requireAuth();
-  if (!hasPermission(user.primaryRole, permission)) {
+  if (!userHasPermission(user, permission)) {
     redirect("/dashboard");
   }
   return user;
@@ -51,7 +67,21 @@ export async function requirePermission(
   permission: Permission
 ): Promise<CurrentUser> {
   const user = await requireAuth();
-  if (!hasPermission(user.primaryRole, permission)) {
+  if (!userHasPermission(user, permission)) {
+    redirect("/dashboard");
+  }
+  return user;
+}
+
+/** Pass when any listed permission is granted on primaryRole or any assigned role. */
+export async function requireAnyPermission(
+  ...permissions: Permission[]
+): Promise<CurrentUser> {
+  const user = await requireAuth();
+  const allowed = permissions.some((permission) =>
+    userHasPermission(user, permission),
+  );
+  if (!allowed) {
     redirect("/dashboard");
   }
   return user;
