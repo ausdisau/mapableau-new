@@ -83,7 +83,9 @@
     "test:access-intelligence-next": "vitest run tests/access-intelligence-next",
     "test:trust-fabric": "vitest run tests/trust-fabric",
     "ai:evals": "tsx scripts/ai-platform/run-evals.ts",
-    "test:ai-platform": "vitest run tests/ai-platform"
+    "test:ai-platform": "vitest run tests/ai-platform",
+    "seed:evolution-synthetic": "tsx prisma/seed-evolution-synthetic.ts",
+    "test:evolution": "vitest run tests/evolution"
   },
   "lint-staged": {
     "*.{js,ts,tsx}": [

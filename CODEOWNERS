@@ -76,3 +76,12 @@
 /docs/programmes/AT_CONTINUITY_WAVE1.md @ausdisau
 /tests/at-continuity/ @ausdisau
 /prisma/migrations/20260720120000_at_continuity_wave1/ @ausdisau
+
+# MapAble Evolution
+/lib/evolution/ @ausdisau
+/lib/config/evolution.ts @ausdisau
+/app/admin/evolution/ @ausdisau
+/app/api/admin/evolution/ @ausdisau
+/docs/evolution/ @ausdisau
+/tests/evolution/ @ausdisau
+/.github/workflows/evolution-*.yml @ausdisau
