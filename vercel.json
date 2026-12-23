@@ -5,6 +5,14 @@
     {
       "path": "/api/admin/ingest/ndis-providers",
       "schedule": "15 17 * * *"
+    },
+    {
+      "path": "/api/admin/growth/ingest",
+      "schedule": "15 16 * * *"
+    },
+    {
+      "path": "/api/admin/growth/weekly-brief",
+      "schedule": "0 17 * * 1"
     }
   ],
   "headers": [
