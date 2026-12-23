@@ -5,7 +5,7 @@ import type { Place } from "./domain";
  * Fetch only with explicit public base configuration. No device coordinates,
  * account identifiers, disability preferences or place memories are sent.
  */
-function configuredMapAbleOrigin(): string | null {
+export function configuredMapAbleOrigin(): string | null {
   const value = (process.env.EXPO_PUBLIC_MAPABLE_API_URL ?? "").trim();
   if (!value) return null;
   try {
