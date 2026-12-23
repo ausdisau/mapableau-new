@@ -1,0 +1,244 @@
+openapi: 3.1.0
+info:
+  title: MapAble Service Openings API
+  version: "1.0.0"
+  description: |
+    Versioned partner roster API for geographic service openings and two-way booking.
+    Requires MAPABLE_DEVELOPER_PLATFORM_ENABLED=true and MAPABLE_SERVICE_OPENINGS_ENABLED=true.
+    API keys must be bound to an organisationId and carry the listed scopes.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local
+  - url: https://api.mapable.example/api/v1
+    description: Production
+security:
+  - ApiKeyAuth: []
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  schemas:
+    Opening:
+      type: object
+      required:
+        - externalId
+        - revision
+        - serviceType
+        - serviceAreaCode
+        - placeTypes
+        - windowStart
+        - windowEnd
+        - totalCapacity
+        - expiresAt
+      properties:
+        externalId:
+          type: string
+        revision:
+          type: integer
+          minimum: 1
+        serviceType:
+          type: string
+          description: Must match exactly (community_support vs transport are isolated)
+          example: community_support
+        serviceAreaCode:
+          type: string
+          example: st_marys
+        servesAreas:
+          type: array
+          items:
+            type: string
+          example: [st_marys, mount_druitt]
+        placeTypes:
+          type: array
+          items:
+            type: string
+            enum: [home, work, destination]
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+          default: Australia/Sydney
+        totalCapacity:
+          type: integer
+        remainingCapacity:
+          type: integer
+        accessCapabilities:
+          type: array
+          items:
+            type: string
+        priceCents:
+          type: integer
+          nullable: true
+        currency:
+          type: string
+          default: AUD
+        travelBufferBeforeMinutes:
+          type: integer
+        travelBufferAfterMinutes:
+          type: integer
+        travelTerms:
+          type: string
+          nullable: true
+        confirmationMode:
+          type: string
+          enum: [confirmed, requires_confirmation]
+        lastConfirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+    BookingResponse:
+      oneOf:
+        - type: object
+          required: [action, externalReference]
+          properties:
+            action:
+              const: accept
+            externalReference:
+              type: string
+            note:
+              type: string
+        - type: object
+          required: [action]
+          properties:
+            action:
+              const: decline
+            note:
+              type: string
+        - type: object
+          required: [action, reason]
+          properties:
+            action:
+              const: cancel
+            reason:
+              type: string
+        - type: object
+          required: [action]
+          properties:
+            action:
+              const: propose_change
+            proposedWorkerExternalId:
+              type: string
+            proposedWindowStart:
+              type: string
+              format: date-time
+            proposedWindowEnd:
+              type: string
+              format: date-time
+            proposedPriceCents:
+              type: integer
+            proposedAccessCapabilities:
+              type: array
+              items:
+                type: string
+            note:
+              type: string
+    StructuredError:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+paths:
+  /openings:
+    get:
+      summary: List openings for the authenticated organisation
+      description: Requires scope openings_read
+      responses:
+        "200":
+          description: Openings list
+    put:
+      summary: Publish or update an opening (idempotent by externalId + revision)
+      description: Requires scope openings_write. Stale revisions return 409. Duplicate same revision is a no-op success.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Opening"
+      responses:
+        "200":
+          description: Duplicate revision accepted
+        "201":
+          description: Created or updated
+        "409":
+          description: Stale revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StructuredError"
+    delete:
+      summary: Withdraw an opening
+      description: Requires scope openings_write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [externalId, revision]
+              properties:
+                externalId:
+                  type: string
+                revision:
+                  type: integer
+      responses:
+        "200":
+          description: Withdrawn
+  /openings/changes:
+    get:
+      summary: Resumable change feed
+      description: Requires scope openings_read. Pass cursor from previous nextCursor to reconcile after downtime.
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Change page
+  /booking-requests:
+    get:
+      summary: Poll booking requests for this organisation
+      description: Requires scope booking_requests_read. Sharing-revoked requests are omitted.
+      responses:
+        "200":
+          description: Booking requests
+  /booking-requests/{bookingId}/respond:
+    post:
+      summary: Accept, decline, cancel, or propose a change
+      description: Requires scope booking_responses_write. Propose-change preserves the participant original choice until they decide.
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingResponse"
+      responses:
+        "200":
+          description: Updated booking
+        "403":
+          description: Sharing permission revoked

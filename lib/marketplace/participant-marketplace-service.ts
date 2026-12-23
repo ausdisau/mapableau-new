@@ -118,36 +118,53 @@ export async function discoverProviders(input: {
         orderBy: { updatedAt: "desc" },
       },
       capacityBlocks: {
-        where: { date: { gte: new Date() } },
+        where: {
+          date: { gte: new Date() },
+          // Isolate capacity by requested service type so transport vacancies
+          // cannot appear as available community support (and vice versa).
+          ...(input.serviceType ? { serviceType: input.serviceType } : {}),
+        },
         orderBy: { date: "asc" },
         take: 1,
       },
     },
     take: 50,
   });
-  return organisations.map((organisation) => ({
-    organisationId: organisation.id,
-    displayName: organisation.name,
-    serviceOfferings: organisation.serviceOfferings,
-    evidence: organisation.providerCapabilityEvidence.map((evidence) => ({
-      capability: evidence.capability,
-      source: evidence.source,
-      verificationStatus: evidence.verificationStatus,
-      observedAt: evidence.updatedAt.toISOString(),
-      expiresAt: evidence.expiresAt?.toISOString(),
-    })),
-    capacity: organisation.capacityBlocks[0]
-      ? {
-          available: Math.max(
-            0,
-            organisation.capacityBlocks[0].totalCapacity -
-              organisation.capacityBlocks[0].bookedCapacity,
-          ),
-          observedAt: organisation.capacityBlocks[0].createdAt.toISOString(),
-        }
-      : null,
-    sponsored: false as const,
-  }));
+  return organisations.map((organisation) => {
+    const matchingOfferingTypes = new Set(
+      organisation.serviceOfferings.map((o) => o.serviceType),
+    );
+    const capacityBlock = organisation.capacityBlocks[0];
+    const capacityMatchesOffering =
+      !capacityBlock ||
+      !input.serviceType ||
+      matchingOfferingTypes.has(capacityBlock.serviceType);
+
+    return {
+      organisationId: organisation.id,
+      displayName: organisation.name,
+      serviceOfferings: organisation.serviceOfferings,
+      evidence: organisation.providerCapabilityEvidence.map((evidence) => ({
+        capability: evidence.capability,
+        source: evidence.source,
+        verificationStatus: evidence.verificationStatus,
+        observedAt: evidence.updatedAt.toISOString(),
+        expiresAt: evidence.expiresAt?.toISOString(),
+      })),
+      capacity:
+        capacityBlock && capacityMatchesOffering
+          ? {
+              available: Math.max(
+                0,
+                capacityBlock.totalCapacity - capacityBlock.bookedCapacity,
+              ),
+              observedAt: capacityBlock.createdAt.toISOString(),
+              serviceType: capacityBlock.serviceType,
+            }
+          : null,
+      sponsored: false as const,
+    };
+  });
 }
 
 export async function setProviderShortlist(input: {

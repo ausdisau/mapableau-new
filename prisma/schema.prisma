@@ -754,11 +754,13 @@ enum BookingStatus {
   draft
   requested
   awaiting_provider_acceptance
+  awaiting_source_confirmation
   confirmed
   in_progress
   completed
   cancelled
   disputed
+  interrupted
 }
 
 model UserRoleAssignment {
@@ -910,6 +912,10 @@ model Organisation {
   trainingRequirements TrainingRequirement[]
   workplaceLocations WorkplaceLocation[]
   adAdvertisers      AdAdvertiser[]
+  serviceOpenings    ServiceOpening[]
+  openingBookings    OpeningBooking[]
+  openingSyncEvents  OpeningSyncEvent[]
+  openingConnection  ProviderOpeningConnection?
 }
 
 model OrganisationMember {
@@ -4045,6 +4051,14 @@ enum ApiScope {
   employment_activity_read
   /// DES / IEA partner: 13/26-week outcome milestones (consent-gated)
   employment_outcomes_write
+  /// Partner roster: publish / update / withdraw service openings
+  openings_write
+  /// Partner roster: read openings and resumable change feed
+  openings_read
+  /// Partner roster: poll booking requests for the connected organisation
+  booking_requests_read
+  /// Partner roster: accept / decline / cancel / propose change
+  booking_responses_write
 }
 
 model DeveloperOrganisation {
@@ -16643,4 +16657,177 @@ model SupportIntelDemandCell {
   @@unique([regionKey, state, serviceSlug, computedAt])
   @@index([state])
   @@map("support_intel_demand_cells")
+}
+
+// --- Geographic service openings + two-way provider scheduling ---
+
+enum OpeningConfirmationMode {
+  confirmed
+  requires_confirmation
+}
+
+enum OpeningLifecycleStatus {
+  published
+  withdrawn
+  expired
+}
+
+enum OpeningSourceKind {
+  partner_api
+  manual_form
+  read_only_integration
+}
+
+enum OpeningBookingStatus {
+  requested
+  held
+  awaiting_source_confirmation
+  confirmed
+  declined
+  cancelled
+  interrupted
+  change_proposed
+}
+
+enum OpeningChangeProposalStatus {
+  pending_participant
+  accepted_by_participant
+  rejected_by_participant
+  withdrawn_by_provider
+}
+
+enum OpeningConnectionMode {
+  bidirectional
+  read_only
+  manual
+}
+
+/// Versioned capacity opening published by a provider roster (or manual form).
+model ServiceOpening {
+  id                        String                   @id @default(cuid())
+  organisationId            String
+  organisation              Organisation             @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  /// Stable ID from the partner roster system (or MapAble-generated for manual).
+  externalId                String
+  revision                  Int                      @default(1)
+  serviceType               String
+  /// Primary service-area slug (e.g. st_marys).
+  serviceAreaCode           String
+  /// Areas this opening can serve, including cross-district (e.g. mount_druitt).
+  servesAreas               String[]                 @default([])
+  /// Place types the opening can support: home | work | destination.
+  placeTypes                String[]                 @default([])
+  windowStart               DateTime
+  windowEnd                 DateTime
+  timezone                  String                   @default("Australia/Sydney")
+  totalCapacity             Int
+  remainingCapacity         Int
+  accessCapabilities        String[]                 @default([])
+  priceCents                Int?
+  currency                  String                   @default("AUD")
+  travelBufferBeforeMinutes Int                      @default(0)
+  travelBufferAfterMinutes  Int                      @default(0)
+  travelTerms               String?
+  confirmationMode          OpeningConfirmationMode  @default(confirmed)
+  lastConfirmedAt           DateTime?
+  expiresAt                 DateTime
+  status                    OpeningLifecycleStatus   @default(published)
+  sourceKind                OpeningSourceKind        @default(partner_api)
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
+
+  bookings OpeningBooking[]
+
+  @@unique([organisationId, externalId])
+  @@index([organisationId, status, serviceType])
+  @@index([expiresAt])
+  @@index([windowStart, windowEnd])
+  @@map("service_openings")
+}
+
+model OpeningBooking {
+  id                      String              @id @default(cuid())
+  organisationId          String
+  organisation            Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  openingId               String
+  opening                 ServiceOpening      @relation(fields: [openingId], references: [id], onDelete: Cascade)
+  participantId           String
+  bookingId               String?
+  status                  OpeningBookingStatus @default(requested)
+  /// Snapshot of the participant's original choice (worker/time/price/access/place).
+  participantChoiceJson   Json
+  /// Fields the participant approved for sharing with the provider.
+  disclosureSnapshotJson  Json                @default("{}")
+  sharingConsentActive    Boolean             @default(true)
+  placeType               String
+  placeLabel              String?
+  suburbSlug              String
+  /// External roster booking reference once the source system acknowledges.
+  externalReference       String?
+  holdExpiresAt           DateTime?
+  interruptionReason      String?
+  nextStepsOfferedJson    Json?
+  providerNote            String?
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  changeProposals OpeningChangeProposal[]
+
+  @@index([organisationId, status])
+  @@index([participantId, status])
+  @@index([openingId, status])
+  @@map("opening_bookings")
+}
+
+model OpeningChangeProposal {
+  id                         String                       @id @default(cuid())
+  openingBookingId           String
+  openingBooking             OpeningBooking               @relation(fields: [openingBookingId], references: [id], onDelete: Cascade)
+  status                     OpeningChangeProposalStatus  @default(pending_participant)
+  proposedWorkerExternalId   String?
+  proposedWindowStart        DateTime?
+  proposedWindowEnd          DateTime?
+  proposedPriceCents         Int?
+  proposedAccessCapabilities String[]                     @default([])
+  providerNote               String?
+  participantDecisionNote    String?
+  decidedAt                  DateTime?
+  createdAt                  DateTime                     @default(now())
+  updatedAt                  DateTime                     @updatedAt
+
+  @@index([openingBookingId, status])
+  @@map("opening_change_proposals")
+}
+
+/// Resumable, duplicate-safe change feed for partner reconciliation.
+model OpeningSyncEvent {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  sequence       BigInt       @default(autoincrement())
+  eventType      String
+  externalId     String?
+  revision       Int?
+  payloadJson    Json
+  occurredAt     DateTime     @default(now())
+
+  @@unique([organisationId, sequence])
+  @@index([organisationId, sequence])
+  @@map("opening_sync_events")
+}
+
+model ProviderOpeningConnection {
+  id                     String                @id @default(cuid())
+  organisationId         String                @unique
+  organisation           Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  apiClientId            String?
+  mode                   OpeningConnectionMode @default(bidirectional)
+  lastSuccessfulSyncAt   DateTime?
+  lastRejectedUpdateAt   DateTime?
+  lastRejectedReason     String?
+  bookingsNeedingAttention Int                 @default(0)
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+
+  @@map("provider_opening_connections")
 }
