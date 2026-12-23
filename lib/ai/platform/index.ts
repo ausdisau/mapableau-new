@@ -298,3 +298,17 @@ export type {
   ProcessingZone,
   GuardianDecisionType,
 } from "./guardian";
+export {
+  adOneOrchestrationFlags,
+  runPlatformOrchestrationHeartbeat,
+  processOrchestrationWorkerTick,
+  enqueueOrchestrationJob,
+  authorisePlatformHandoff,
+  assertNoParticipantLeakIntoMarketing,
+  assertSamePurposeDomain,
+  engageOrchestrationEmergencyPause,
+  isOrchestrationKilled,
+  runGrowthCollaborationSlice,
+} from "./orchestration";
+export type { AgentPurposeDomain } from "./types/purpose-domain";
+export { AGENT_PURPOSE_DOMAINS } from "./types/purpose-domain";

@@ -50,6 +50,19 @@ Do **not** create a second model registry, tool registry, prompt registry, appro
 mechanism, authority taxonomy, mission graph, or kill-switch implementation.
 Guardian reuses those planes; see [UNIFIED_GUARDIAN.md](./UNIFIED_GUARDIAN.md).
 
+## AD One (unified orchestration)
+
+AD One extends this Nerve Centre with shared durable orchestration (leases,
+heartbeat, bounded handoffs, schedule requests, purpose-domain budgets) under
+`lib/ai/platform/orchestration/`. Growth/Evolution work lands as **capabilities
+and workflows**, not additional CareOS operational agents.
+
+See [ADR-AD-ONE-001-unified-orchestration.md](./ADR-AD-ONE-001-unified-orchestration.md),
+[AD_ONE_DEPENDENCY_MAP.md](./AD_ONE_DEPENDENCY_MAP.md), and
+[AD_ONE_MIGRATION_PLAN.md](./AD_ONE_MIGRATION_PLAN.md).
+
+`lib/agent-runtime` is a **compat shim** only — do not grow a parallel OS there.
+
 ## Eight canonical operational agents
 
 1. `mission_orchestrator` — coordinates specialists; never executes domain actions

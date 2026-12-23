@@ -9265,14 +9265,20 @@ enum AgentRunType {
   safeguarding_triage
   feedback
   category_classifier
+  /// AD One durable orchestration task (growth/evolution/dev; no participant required)
+  orchestration
 }
 
 enum AgentRunStatus {
   started
+  queued
+  leased
+  waiting
   completed
   failed
   reviewed
   blocked
+  cancelled
 }
 
 enum AgentRiskTier {

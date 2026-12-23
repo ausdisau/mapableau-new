@@ -1,5 +1,9 @@
 # AD Agent Runtime architecture
 
+> **Compat / pending absorb (AD One):** Canonical orchestration SoT is now
+> `lib/ai/platform/orchestration/` per [ADR-AD-ONE-001](../ai-platform/ADR-AD-ONE-001-unified-orchestration.md).
+> This package remains a thin re-export shim until human-approved retirement.
+
 Shared autonomous agent activation harness for MapAble Evolution and AD Growth.
 
 ## Trust boundaries
